@@ -1,0 +1,5 @@
+{
+  "version": 1,
+  "include": ["/*"],
+  "exclude": ["/fonts/*", "/icons/*", "/og.png", "/app.css", "/app.js", "/dom.js", "/einstellungen.js", "/fragen.js", "/krise.js", "/malen.js", "/speicher.js", "/teilen.js", "/ton.js", "/ton-worklet.js", "/verwaltung.js"]
+}
