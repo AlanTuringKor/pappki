@@ -3,13 +3,13 @@ import { FRAGEN } from "./fragen.js";
 import { klingtNachKrise } from "./krise.js";
 import { h, ikon, zeichen, geladen, frage, toast, wann } from "./dom.js";
 import { alle, lege, nimm, leere, merk, weiss } from "./speicher.js";
-import { wav, audio, Mikro, Lautsprecher, klingel } from "./ton.js";
+import { wav, audio, Mikro, klingel } from "./ton.js";
 import { brett } from "./malen.js";
 
 const $ = (s) => document.querySelector(s), N = SEITE.name;
-const MODI = { text: ["Text", "text"], image: ["Bild", "bild"], draw: ["Zeichnung", "stift"], voice: ["Stimme", "welle"], call: ["Anruf", "hoerer"] };
-const AN = { text: true, image: FUNKTIONEN.bild, draw: FUNKTIONEN.zeichnung, voice: FUNKTIONEN.stimme, call: FUNKTIONEN.anruf };
-const AB18 = ["image", "voice", "call"];
+const MODI = { text: ["Text", "text"], image: ["Bild", "bild"], draw: ["Zeichnung", "stift"], voice: ["Stimme", "welle"] };
+const AN = { text: true, image: FUNKTIONEN.bild, draw: FUNKTIONEN.zeichnung, voice: FUNKTIONEN.stimme };
+const AB18 = ["image", "voice"];
 const GRUENDE = [["beleidigung", "Beleidigung oder Belästigung"], ["hass", "Hass oder Diskriminierung"], ["sexuell", "Sexueller Inhalt"], ["gewalt", "Gewalt oder Straftat"], ["daten", "Persönliche Daten"], ["echteki", "Antwort einer echten KI kopiert"], ["spam", "Spam oder immer dieselbe Antwort"], ["anderes", "Etwas anderes"]];
 const grundText = (g) => (GRUENDE.find((x) => x[0] === g) || ["", "Verstoß gegen die Regeln"])[1];
 const cr = (n) => `${n} ${n === 1 ? "Credit" : "Credits"}`;
@@ -27,8 +27,9 @@ document.querySelectorAll("[data-m]").forEach((b) => { if (!AN[b.dataset.m]) b.h
 let ich = null, konto = weiss("konto", null), ws = null, bereit = false, versuch = 0, wartend = [], ersterGruss = true;
 let chats = [], chat = null, arbeit = [], ansicht = "chat";
 let modus = "text", denk = 1, nachfrage = null;
-let dienst = false, modi = weiss("modi", ["text"]), job = null, jobUhr = null, regelnOk = weiss("regeln", false);
-let ton = weiss("ton", true), anruf = null, installieren = null, briefe = null, sperren = null, rang = { p: "woche", m: "", d: null };
+let dienst = false, modi = weiss("modi", ["text"]).filter((m) => AN[m]), job = null, jobUhr = null, regelnOk = weiss("regeln", false);
+if (!modi.length) modi = ["text"];
+let ton = weiss("ton", true), installieren = null, briefe = null, sperren = null, rang = { p: "woche", m: "", d: null };
 const unterwegs = new Map(); // cid -> { chat, e }
 
 // ---------- Verbindung ----------
@@ -41,7 +42,7 @@ function verbinde() {
   w.onmessage = (e) => { if (e.data === "pong") return; typeof e.data === "string" ? empfang(JSON.parse(e.data)) : empfangDatei(new Uint8Array(e.data)); };
   w.onclose = () => {
     if (ws !== w) return;
-    bereit = false; if (anruf) anrufZu({ g: "getrennt" }); if (job) jobEnde(null);
+    bereit = false; if (job) jobEnde(null);
     versuch++; if (versuch > 1) $("#funk").hidden = false;
     setTimeout(verbinde, Math.min(15000, 600 * 2 ** Math.min(versuch, 5)) * (0.7 + Math.random() * 0.6));
   };
@@ -56,7 +57,6 @@ function sende(o, datei) {
   b[0] = 1; new DataView(b.buffer).setUint32(1, k.length); b.set(k, 5); b.set(datei, 5 + k.length); ws.send(b);
 }
 function empfangDatei(b) {
-  if (b[0] === 2) { if (anruf?.aus) anruf.pegel(1, anruf.aus.spiele(b.subarray(1))); return; }
   const n = new DataView(b.buffer).getUint32(1), k = JSON.parse(new TextDecoder().decode(b.subarray(5, 5 + n)));
   k.datei = b.slice(5 + n); empfang(k);
 }
@@ -75,22 +75,21 @@ const EMPFANG = {
   },
   offen(m) {
     const da = new Map(m.q);
-    for (const { c, e } of offene()) if (e.qid && e.qid[0] !== "n" && e.modus !== "call") { da.has(e.qid) ? (e.s = da.get(e.qid)) : ueber(c, e, "weg"); }
+    for (const { c, e } of offene()) if (e.qid && e.qid[0] !== "n") { da.has(e.qid) ? (e.s = da.get(e.qid)) : ueber(c, e, "weg"); }
     verlauf();
   },
   frage_ok(m) {
     const u = unterwegs.get(m.cid); if (!u) return; unterwegs.delete(m.cid);
     u.e.qid = m.qid; u.e.s = m.nachfrage ? "nachfrage" : "wartet"; u.f.text = m.text; u.e.ab = Date.now(); sichere(u.c); verlauf();
-    if (anruf && u.e.modus === "call") { anruf.qid = m.qid; anruf.e = u.e; }
   },
   frage_nein(m) {
     const u = unterwegs.get(m.cid); if (!u) return; unterwegs.delete(m.cid);
-    u.c.n = u.c.n.filter((x) => x !== u.f && x !== u.e); sichere(u.c); if (anruf && u.e.modus === "call") anrufZu(null);
+    u.c.n = u.c.n.filter((x) => x !== u.f && x !== u.e); sichere(u.c);
     if (!$("#eingabe").value) { $("#eingabe").value = u.f.text; hoehe(); } verlauf(); neinSagen(m.c);
   },
   stand(m) {
     const f = finde(m.qid); if (!f) return;
-    if (m.s === "wartet" || m.s === "denkt" || m.s === "klingelt") { f.e.s = m.s; f.e.dienst = m.dienst; if (m.s !== "wartet") f.e.seit = Date.now(); if (anruf?.warnung && m.s === "wartet") anruf.warnung(false); }
+    if (m.s === "wartet" || m.s === "denkt") { f.e.s = m.s; f.e.dienst = m.dienst; if (m.s !== "wartet") f.e.seit = Date.now(); }
     else ueber(f.c, f.e, m.s);
     verlauf();
   },
@@ -114,9 +113,9 @@ const EMPFANG = {
   },
   job(m) {
     jobEnde(null); job = { ...m, bis: Date.now() + m.sek * 1000 };
-    if (ton) klingel(m.modus === "call" ? "anruf" : "frage");
+    if (ton) klingel();
     if (document.hidden) document.title = "Neue Frage!";
-    if (ansicht === "arbeit") { zeige(); $("#v-seite").scrollTop = 0; } else job.toast = toast(m.modus === "call" ? "Jemand ruft an." : "Neue Frage für dich.", "Öffnen", () => (location.hash = "#/arbeit"), m.sek * 1000);
+    if (ansicht === "arbeit") { zeige(); $("#v-seite").scrollTop = 0; } else job.toast = toast("Neue Frage für dich.", "Öffnen", () => (location.hash = "#/arbeit"), m.sek * 1000);
   },
   job_ende(m) {
     if (!job || job.qid !== m.qid) return;
@@ -146,14 +145,6 @@ const EMPFANG = {
   rang(m) { rang.d = m; if (ansicht === "rangliste") zeige(); },
   einspruch_ok() { toast("Dein Einspruch ist beim Betreiber."); sende({ t: "post" }); },
   geloescht() { konto = null; merk("konto"); ich = null; dienst = false; jobEnde(null); briefe = sperren = null; zeige(); },
-
-  warnung(m) {
-    if (!anruf) return;
-    frage({ titel: "Trotzdem anrufen?", inhalt: [h("p", {}, "Diese Person wurde schon einmal wegen eines Regelverstoßes verwarnt.")], knoepfe: [{ t: "Abbrechen", w: false }, { t: "Anrufen", w: true, voll: true }], offen: (z) => { if (anruf) anruf.warnung = z; } })
-      .then((w) => { if (anruf) anruf.warnung = null; sende({ t: "trotzdem", qid: m.qid, ja: !!w }); });
-  },
-  anruf_start(m) { anrufLos(m.qid); },
-  anruf_ende(m) { anrufZu(m); },
   fehler(m) { neinSagen(m.c); if (job?.sendet) { job.sendet = false; zeige(); } },
 };
 function empfang(m) { try { EMPFANG[m.t]?.(m); } catch (e) { console.error(m.t, e); } }
@@ -191,7 +182,7 @@ async function willkommen() {
 }
 async function ab18() {
   if (ich?.adult) return true;
-  const w = await frage({ titel: "Bist du mindestens 18?", inhalt: [h("p", {}, "Bilder, Sprachnachrichten, Anrufe und Nachfragen an dieselbe Person sind nur für Erwachsene.")], knoepfe: [{ t: "Nein", w: false }, { t: "Ja, ich bin 18 oder älter", w: true, voll: true }] });
+  const w = await frage({ titel: "Bist du mindestens 18?", inhalt: [h("p", {}, "Bilder, Sprachnachrichten und Nachfragen an dieselbe Person sind nur für Erwachsene.")], knoepfe: [{ t: "Nein", w: false }, { t: "Ja, ich bin 18 oder älter", w: true, voll: true }] });
   if (w) { sende({ t: "setze", adult: true }); ich.adult = true; }
   return !!w;
 }
@@ -245,7 +236,7 @@ async function kopiere(t, k) { try { await navigator.clipboard.writeText(t); toa
 const sichere = (c) => { const k = { ...c, n: c.n.map(({ tippt, dienst, ...e }) => e) }; return lege("chats", k); };
 const finde = (qid) => { for (const c of chats) for (const e of c.n) if (e.r === "k" && e.qid === qid) return { c, e }; return null; };
 const findeAlt = (qid) => finde(qid) || finde("n" + qid);
-const offene = () => chats.flatMap((c) => c.n.filter((e) => e.r === "k" && ["neu", "wartet", "denkt", "klingelt", "nachfrage"].includes(e.s)).map((e) => ({ c, e })));
+const offene = () => chats.flatMap((c) => c.n.filter((e) => e.r === "k" && ["neu", "wartet", "denkt", "nachfrage"].includes(e.s)).map((e) => ({ c, e })));
 const vorher = (c, e) => c.n[c.n.indexOf(e) - 1];
 function ueber(c, e, s) { e.s = s; sichere(c); }
 
@@ -268,19 +259,18 @@ async function loescheChat(c) {
 // ---------- Eingabe ----------
 
 const ein = $("#eingabe");
-const preis = () => PREISE[modus] + (modus === "call" || nachfrage ? 0 : DENKZEIT[denk].plus);
+const preis = () => PREISE[modus] + (nachfrage ? 0 : DENKZEIT[denk].plus);
 const gratis = () => modus === "text" && !nachfrage && !DENKZEIT[denk].plus && (!ich || ich.gratis);
-function hoehe() { ein.style.height = "auto"; ein.style.height = Math.min(ein.scrollHeight, innerHeight * 0.38) + "px"; $("#senden").disabled = !ein.value.trim() && modus !== "call"; }
+function hoehe() { ein.style.height = "auto"; ein.style.height = Math.min(ein.scrollHeight, innerHeight * 0.38) + "px"; $("#senden").disabled = !ein.value.trim(); }
 function werkzeuge() {
   document.querySelectorAll("[data-m]").forEach((b) => {
     const m = b.dataset.m, an = m === modus; b.classList.toggle("an", an); b.setAttribute("aria-pressed", an); b.querySelector("span")?.remove(); if (an) b.append(h("span", {}, MODI[m][0]));
-    b.hidden = !AN[m] || (nachfrage && m === "call");
+    b.hidden = !AN[m];
   });
-  $("#w-denk span").textContent = DENKZEIT[denk].name; $("#w-denk").classList.toggle("an", denk !== 1); $("#w-denk").hidden = modus === "call" || !!nachfrage; $("#w-zufall").hidden = !!nachfrage;
-  ein.placeholder = nachfrage ? "Deine Nachfrage" : { text: "Frag irgendwas", image: "Was soll auf dem Bild sein?", draw: "Was soll gezeichnet werden?", voice: "Was willst du hören?", call: "Worum geht es? (freiwillig)" }[modus];
-  $("#senden").setAttribute("aria-label", modus === "call" ? "Anrufen" : "Frage senden");
+  $("#w-denk span").textContent = DENKZEIT[denk].name; $("#w-denk").classList.toggle("an", denk !== 1); $("#w-denk").hidden = !!nachfrage; $("#w-zufall").hidden = !!nachfrage;
+  ein.placeholder = nachfrage ? "Deine Nachfrage" : { text: "Frag irgendwas", image: "Was soll auf dem Bild sein?", draw: "Was soll gezeichnet werden?", voice: "Was willst du hören?" }[modus];
   const z = $("#hinweiszeile"); z.replaceChildren();
-  const kosten = modus === "call" ? `${cr(PREISE.call)} pro Minute` : gratis() ? "" : preis() > 1 ? cr(preis()) : "";
+  const kosten = gratis() ? "" : preis() > 1 ? cr(preis()) : "";
   if (nachfrage) z.append(h("span", {}, `Nachfrage an dieselbe ${N}, ${cr(preis())}`), h("button", { type: "button", onclick: () => { nachfrage = null; modus = "text"; werkzeuge(); } }, "Abbrechen"));
   else if (kosten) z.append(h("span", {}, modus === "text" ? `Kostet ${kosten}` : `${MODI[modus][0]} für ${kosten}`));
   z.hidden = !z.childNodes.length; $("#eingabe-form").classList.toggle("anderswo", modus !== "text"); hoehe();
@@ -302,24 +292,24 @@ $("#w-denk").addEventListener("click", (e) => {
 
 async function stelle(text) {
   text = (text || "").trim();
-  if (!text && modus !== "call") return;
+  if (!text) return;
   if (klingtNachKrise(text)) return krise();
   if (!(await willkommen())) return;
   if (ich.pause) return neinSagen("pause");
   if ((AB18.includes(modus) || nachfrage) && !(await ab18())) return;
   if (!(gratis() && ich.gratis) && ich.credits < preis()) { if (ein.value.trim() !== text) { ein.value = text; hoehe(); } return keinGeld(); }
-  if (modus === "call") { if (anruf) return; if (!(await anrufVorbereiten())) return; }
-  if (!chat) { chat = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), titel: (text || "Anruf").slice(0, 60), ts: Date.now(), n: [] }; chats.push(chat); history.replaceState(null, "", "#/chat/" + chat.id); }
-  const letzte = [...chat.n].reverse().find((e) => e.r === "k" && e.s === "fertig"), lf = letzte && vorher(chat, letzte);
-  const vor = nachfrage ? { f: nachfrage.f, a: nachfrage.a } : letzte && modus !== "call" ? { f: lf?.text || "", a: letzte.modus === "text" ? letzte.text : `(${MODI[letzte.modus][0]})` } : null;
+  if (!chat) { chat = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), titel: text.slice(0, 60), ts: Date.now(), n: [] }; chats.push(chat); history.replaceState(null, "", "#/chat/" + chat.id); }
+  const letzte = [...chat.n].reverse().find((e) => e.r === "k" && e.s === "fertig" && MODI[e.modus]), lf = letzte && vorher(chat, letzte);
+  const vor = nachfrage ? { f: nachfrage.f, a: nachfrage.a } : letzte ? { f: lf?.text || "", a: letzte.modus === "text" ? letzte.text : `(${MODI[letzte.modus][0]})` } : null;
   const f = { r: "u", text, modus, nf: !!nachfrage }, e = { r: "k", modus, s: "neu", ab: Date.now() }, cid = Math.random().toString(36).slice(2);
-  chat.n.push(f, e); chat.ts = Date.now(); unterwegs.set(cid, { c: chat, f, e }); if (anruf) { anruf.e = e; anruf.c = chat; }
+  chat.n.push(f, e); chat.ts = Date.now(); unterwegs.set(cid, { c: chat, f, e });
   sende(nachfrage ? { t: "nachfrage", cid, tok: nachfrage.tok, modus, text, vor } : { t: "frage", cid, modus, denk, text, vor });
   if (ein.value.trim() === text || nachfrage) ein.value = "";
   nachfrage = null; if (modus !== "text") modus = "text"; werkzeuge(); zeige(); verlauf(true);
 }
 
 // ---------- Gespräch zeigen ----------
+// Den Anruf gibt es nicht mehr. Alte Einträge mit modus "call" bleiben im Verlauf lesbar und lassen sich weiter melden.
 
 const urls = new WeakMap();
 const url = (e) => { if (!urls.has(e)) urls.set(e, URL.createObjectURL(e.modus === "voice" ? wav(e.datei) : new Blob([e.datei], { type: e.mime || "image/png" }))); return urls.get(e); };
@@ -332,7 +322,7 @@ function medium(e) {
 }
 function blase(f) {
   const w = f.nf ? "Nachfrage" : f.modus !== "text" ? { image: "Bild", draw: "Zeichnung", voice: "Sprachnachricht", call: "Anruf" }[f.modus] : null;
-  return h("div", { class: "blase" }, w && h("div", { class: "wunsch" }, ikon(f.nf ? "wieder" : MODI[f.modus][1]), w), f.text || "Einfach so");
+  return h("div", { class: "blase" }, w && h("div", { class: "wunsch" }, f.nf ? ikon("wieder") : MODI[f.modus] && ikon(MODI[f.modus][1]), w), f.text || "Einfach so");
 }
 function aktionen(e) {
   const f = vorher(chat, e), st = h("div", { class: "sterne", role: "group", "aria-label": "Bewerten" }, [1, 2, 3, 4, 5].map((n) => h("button", { class: e.sterne >= n ? "voll" : "", disabled: !!e.sterne, "aria-label": `${n} ${n === 1 ? "Stern" : "Sterne"}`, title: e.sterne ? "" : `${n} von 5`, onclick: () => { e.sterne = n; sende({ t: "sterne", tok: e.tok, n }); sichere(chat); verlauf(); } }, ikon("stern"))));
@@ -350,8 +340,7 @@ async function superLike(e) {
 }
 function karte(e) {
   const arbeitet = ["neu", "wartet", "denkt"].includes(e.s), k = h("div");
-  if (e.modus === "call" && ["neu", "wartet", "klingelt", "spricht"].includes(e.s)) k.append(anrufKarte(e));
-  else if (arbeitet) {
+  if (arbeitet) {
     k.append(h("p", { class: "denkt" }, h("i", { class: "gruebel" }), h("span", { "data-lauf": e.qid || "" }, laufText(e))));
     if (e.s !== "denkt" && e.dienst === 0) k.append(h("p", { class: "klein", style: "margin:0 0 4px" }, "Gerade ist niemand im Dienst. Deine Frage bleibt zehn Minuten offen."), h("button", { class: "leicht", onclick: () => (location.hash = "#/arbeit") }, "Solange selbst die KI sein"));
     if (e.qid) k.append(h("button", { class: "leicht", onclick: () => sende({ t: "abbruch", qid: e.qid }) }, "Abbrechen"));
@@ -365,7 +354,7 @@ function karte(e) {
     }
     if (e.tok && !e.tippt) k.append(aktionen(e));
   } else k.append(h("p", { class: "denkt" }, e.grund || VORBEI[e.s] || "Keine Antwort."));
-  return h("div", { class: "antwort" }, zeichen(38, arbeitet || e.s === "klingelt"), k);
+  return h("div", { class: "antwort" }, zeichen(38, arbeitet), k);
 }
 function laufText(e) {
   if (e.s !== "denkt") return e.dienst === 0 ? `Wartet auf eine freie ${N}` : `Sucht eine freie ${N}`;
@@ -386,47 +375,11 @@ function verlauf(ganz) {
   if (chat && dran) runter();
 }
 
-// ---------- Anruf ----------
-
-async function anrufVorbereiten() {
-  const m = new Mikro(); anruf = { mikro: m, peg: [0, 0], stumm: false };
-  try { await m.an((d, l) => { if (!anruf?.laeuft) return; anruf.pegel(0, l); const b = new Uint8Array(d.length + 1); b[0] = 2; b.set(d, 1); if (ws?.readyState === 1) ws.send(b); }); }
-  catch (e) { anruf = null; toast("Das Mikrofon ist nicht freigegeben. Erlaube es in den Einstellungen deines Browsers.", null, null, 7000); return false; }
-  anruf.pegel = (i, l) => { anruf.peg[i] = l; const p = document.querySelector(".pegel"); if (p) [...p.children].forEach((x, j) => (x.style.transform = `scaleY(${Math.max(0.12, Math.min(1, Math.max(...anruf.peg) * (1.3 - Math.abs(j - 5) * 0.16) * (0.7 + Math.random() * 0.5)))})`)); };
-  return true;
-}
-function anrufLos(qid) {
-  if (!anruf) { sende({ t: "auflegen", qid }); return; }
-  anruf.qid = qid; anruf.laeuft = Date.now(); anruf.aus = new Lautsprecher();
-  if (anruf.e) { anruf.e.s = "spricht"; verlauf(); }
-  if (job) { clearInterval(jobUhr); job.spricht = true; if (ansicht !== "arbeit") location.hash = "#/arbeit"; else zeige(); }
-  anruf.takt = setInterval(() => { const z = document.querySelector(".anruf .zeit"); if (z && anruf) { const s = Math.floor((Date.now() - anruf.laeuft) / 1000); z.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; } }, 500);
-}
-function anrufZu(m) {
-  const a = anruf; anruf = null;
-  if (a) { a.mikro.aus(); clearInterval(a.takt); a.warnung?.(false); }
-  const T = { credits: "Deine Credits sind aufgebraucht.", lang: "Nach zehn Minuten ist Schluss.", getrennt: "Die Verbindung ist abgerissen." };
-  if (a?.e) {
-    if (m?.sek) Object.assign(a.e, { s: "fertig", sek: m.sek, tok: m.tok, text: "" }); else a.e.s = "abgebrochen";
-    if (a.c) sichere(a.c); verlauf(); if (m && T[m.g]) toast(T[m.g]);
-  }
-  if (m?.ki || (job?.modus === "call")) {
-    if (m?.sek && job) { const x = { id: m.qid, ts: Date.now(), modus: "call", frage: job.text, text: `${Math.floor(m.sek / 60)}:${String(m.sek % 60).padStart(2, "0")} Minuten`, tok: m.tok }; arbeit.unshift(x); lege("arbeit", x); toast("Anruf beendet."); }
-    jobEnde(null); if (ansicht === "arbeit") zeige();
-  }
-}
-const pegelBild = () => h("div", { class: "pegel", "aria-hidden": "true" }, Array.from({ length: 11 }, () => h("i")));
-function stummKnopf() { const b = h("button", { class: "knopf", onclick: () => { anruf.stumm = anruf.mikro.stumm = !anruf.stumm; b.textContent = anruf.stumm ? "Mikrofon an" : "Stumm"; } }, anruf?.stumm ? "Mikrofon an" : "Stumm"); return b; }
-function anrufKarte(e) {
-  if (e.s === "spricht") return h("div", { class: "anruf" }, h("span", {}, "Verbunden. Der Ton wird nicht aufgezeichnet."), h("span", { class: "zeit" }, "0:00"), pegelBild(), h("div", { class: "reihe" }, stummKnopf(), h("button", { class: "knopf rot", onclick: () => sende({ t: "auflegen", qid: e.qid }) }, "Auflegen"), h("button", { class: "leicht", onclick: () => melden({ qid: e.qid, seite: "antwort" }) }, "Melden")));
-  return h("div", { class: "anruf" }, h("span", {}, e.s === "klingelt" ? "Es klingelt …" : e.dienst === 0 ? "Gerade nimmt niemand Anrufe an. Du bleibst in der Leitung." : `Ruft eine freie ${N} an …`), h("button", { class: "knopf rot", onclick: () => (e.qid ? sende({ t: "auflegen", qid: e.qid }) : anrufZu(null)) }, "Auflegen"));
-}
-
 // ---------- Dienst ----------
 
 function jobEnde(t) {
   clearInterval(jobUhr); if (!job) return;
-  job.toast?.remove(); job.abbau?.(); if (anruf && !anruf.e) { anruf.mikro.aus(); clearInterval(anruf.takt); anruf = null; }
+  job.toast?.remove(); job.abbau?.();
   job = null; document.title = TITEL; if (t) toast(t);
 }
 // Antwortfeld je nach Modus. Liefert { el, hole(), abbau() }
@@ -460,11 +413,6 @@ const vorigesBild = (v) => v && (v.f || v.a) && h("div", { class: "vorher", titl
 
 function jobSeite() {
   const j = job, s = h("div", { class: "spalte auftrag" + (j.modus === "draw" ? " malt" : "") });
-  if (j.modus === "call") {
-    if (j.spricht) { s.append(h("div", { class: "warte" }, zeichen(72), h("h1", {}, "Du bist verbunden"), j.text && h("p", {}, "Thema: " + j.text), h("p", {}, "Rede wie eine KI. Der Ton wird nicht aufgezeichnet."), h("div", { class: "anruf", style: "justify-items:center" }, h("span", { class: "zeit" }, "0:00"), pegelBild(), h("div", { class: "reihe" }, stummKnopf(), h("button", { class: "knopf rot", onclick: () => sende({ t: "auflegen", qid: j.qid }) }, "Auflegen"))), h("button", { class: "leicht", onclick: () => melden({ qid: j.qid, seite: "frage" }) }, "Melden"))); return s; }
-    s.append(h("div", { class: "warte" }, zeichen(72, true), h("h1", {}, "Jemand ruft an"), h("p", {}, j.text ? "Thema: " + j.text : "Kein Thema angegeben."), uhr(j), h("div", { class: "reihe" }, h("button", { class: "knopf", onclick: () => sende({ t: "auflegen", qid: j.qid }) }, "Nicht annehmen"), h("button", { class: "knopf voll", onclick: async (e) => { e.target.disabled = true; if (await anrufVorbereiten()) sende({ t: "annehmen", qid: j.qid }); else e.target.disabled = false; } }, "Annehmen"))));
-    return s;
-  }
   const sb = h("button", { class: "knopf voll", disabled: true }, j.sendet ? "Sendet …" : "Senden");
   j.feld ??= antwortfeld(j.modus, (ok) => { j.kann = ok; const b = $("#jobsenden"); if (b) b.disabled = !ok || j.sendet; }); j.abbau = j.feld.abbau; sb.id = "jobsenden"; sb.disabled = !j.kann || j.sendet;
   sb.addEventListener("click", async () => { if (j.sendet) return; j.sendet = true; sb.disabled = true; sb.textContent = "Sendet …"; const { o, d } = await j.feld.hole(); j.datei = d; sende({ t: "antwort", qid: j.qid, ...o }, d); });
@@ -569,7 +517,7 @@ function einstSeite() {
   const mit = (f) => async (v, el) => { if (!(await willkommen())) { el.checked = !v; return; } f(v); };
   const name = h("input", { class: "feld", maxlength: 12, wert: ich?.nick || "", placeholder: "Ohne Namen", "aria-label": "Name", autocomplete: "off" });
   s.append(h("div", { class: "einst" }, h("h2", {}, "Name (freiwillig)"), h("p", {}, "Steht in der Rangliste. Höchstens 12 Zeichen, bitte nicht dein echter Name."), h("form", { class: "feldreihe", onsubmit: async (e) => { e.preventDefault(); const n = name.value; if (!(await willkommen())) return; name.blur(); sende({ t: "setze", nick: n }); toast("Name gespeichert."); } }, name, h("button", { class: "knopf" }, "Speichern"))),
-    schalter("Ich bin mindestens 18", "Nötig für Bilder, Sprachnachrichten, Anrufe und Nachfragen.", !!ich?.adult, mit((v) => { sende({ t: "setze", adult: v }); if (!v) { modi = modi.filter((m) => !AB18.includes(m)); if (!modi.length) modi = ["text"]; merk("modi", modi); } })),
+    schalter("Ich bin mindestens 18", "Nötig für Bilder, Sprachnachrichten und Nachfragen.", !!ich?.adult, mit((v) => { sende({ t: "setze", adult: v }); if (!v) { modi = modi.filter((m) => !AB18.includes(m)); if (!modi.length) modi = ["text"]; merk("modi", modi); } })),
     schalter("Nachfragen annehmen", "Wer von dir eine Antwort bekommen hat, darf dich noch einmal fragen. Schaltest du das aus, kommen keine neuen.", ich ? ich.rr : true, mit((v) => sende({ t: "setze", rr: v }))),
     schalter("Ton und Vibration bei neuen Fragen", null, ton, (v) => { ton = v; merk("ton", v); if (v) klingel(); }));
   const code = h("input", { class: "feld", placeholder: "Code von deinem anderen Gerät", "aria-label": "Übertragungscode", autocomplete: "off", spellcheck: "false" }), feld = h("div");
@@ -604,7 +552,7 @@ function kopf() {
   const c = $("#credits"); c.hidden = !ich; if (ich) { c.textContent = cr(ich.credits) + (ich.gratis ? ", 1 gratis" : ""); }
   $("#dienst").hidden = !dienst || ansicht === "arbeit"; $("#dienstpunkt").hidden = !dienst; const z = $("#postzahl"); z.hidden = !ich?.neu; z.textContent = ich?.neu || ""; werkzeuge();
 }
-$("#credits").addEventListener("click", () => frage({ titel: cr(ich.credits), inhalt: [h("p", {}, "Mit Credits stellst du Fragen. Für jede Antwort, die du als KI gibst, bekommst du einen. Kaufen kann man sie nicht."), h("p", {}, `Text ${PREISE.text}, Bild ${PREISE.image}, Stimme ${PREISE.voice}, Zeichnung ${PREISE.draw}, Anruf ${PREISE.call} pro Minute.`)], knoepfe: [{ t: "Schließen", w: 0 }, { t: "Als KI arbeiten", w: 1, voll: true }] }).then((w) => { if (w) location.hash = "#/arbeit"; }));
+$("#credits").addEventListener("click", () => frage({ titel: cr(ich.credits), inhalt: [h("p", {}, "Mit Credits stellst du Fragen. Für jede Antwort, die du als KI gibst, bekommst du einen. Kaufen kann man sie nicht."), h("p", {}, `Text ${PREISE.text}, Bild ${PREISE.image}, Stimme ${PREISE.voice}, Zeichnung ${PREISE.draw}.`)], knoepfe: [{ t: "Schließen", w: 0 }, { t: "Als KI arbeiten", w: 1, voll: true }] }).then((w) => { if (w) location.hash = "#/arbeit"; }));
 
 function zeige() {
   const c = ansicht === "chat", leer = c && !chat?.n.length;
@@ -644,7 +592,6 @@ $("#menue").addEventListener("click", () => { const o = document.body.classList.
 $("#schleier").addEventListener("click", () => document.body.classList.remove("offen"));
 addEventListener("keydown", (e) => { if (e.key === "Escape") document.body.classList.remove("offen"); });
 document.addEventListener("visibilitychange", () => { if (!document.hidden) document.title = TITEL; });
-addEventListener("beforeunload", (e) => { if (anruf?.laeuft) e.preventDefault(); });
 
 (async () => {
   [chats, arbeit] = await Promise.all([alle("chats"), alle("arbeit")]); arbeit.sort((a, b) => b.ts - a.ts);

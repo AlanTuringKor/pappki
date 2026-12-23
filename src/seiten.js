@@ -24,14 +24,13 @@ export const impressum = () => rahmen(`Impressum – ${N}`, `<h1>Impressum</h1>
 export const datenschutz = () => rahmen(`Datenschutz – ${N}`, `<h1>Datenschutzerklärung</h1>
 <h2>Verantwortlich</h2><p>${anschrift}<br>E-Mail: ${mail}</p>
 <h2>Das Wichtigste zuerst</h2>
-<p>Bei ${N} antworten andere Nutzer, die eine KI spielen. <strong>Was du schreibst, zeichnest, aufnimmst oder sagst, bekommt eine fremde Person.</strong> Gib deshalb nichts über dich preis. Wir fragen weder nach deinem Namen noch nach deiner E-Mail-Adresse, setzen keine Werbung ein und verfolgen dich nicht.</p>
+<p>Bei ${N} antworten andere Nutzer, die eine KI spielen. <strong>Was du schreibst, zeichnest oder aufnimmst, bekommt eine fremde Person.</strong> Gib deshalb nichts über dich preis. Wir fragen weder nach deinem Namen noch nach deiner E-Mail-Adresse, setzen keine Werbung ein und verfolgen dich nicht.</p>
 <h2>Welche Daten wir verarbeiten</h2>
 <ul>
 <li><strong>Konto:</strong> eine zufällige Kennung, ein Prüfwert deines Übertragungscodes, dein freiwilliger Name, die Angabe „mindestens 18“, Credits, Punkte in der Rangliste, dein letzter Besuchstag und Einstellungen. Konten, die ein Jahr lang nicht genutzt werden, löschen wir.</li>
 <li><strong>Fragen und Antworten:</strong> Wir leiten sie weiter und speichern sie nicht dauerhaft. Bist du kurz nicht verbunden, halten wir eine Antwort bis zu zehn Minuten im Arbeitsspeicher bereit.</li>
 <li><strong>Nachfragen an dieselbe PappKI:</strong> Damit sie auch ankommen, wenn jemand gerade nicht da ist, speichern wir sie. Unbeantwortete löschen wir nach 7 Tagen, beantwortete nach 30 Tagen.</li>
 <li><strong>Geteilte Seiten:</strong> Teilst du einen Austausch, speichern wir ihn. Jeder mit dem Link kann ihn sehen, bis du den Chat oder alle deine Daten löschst.</li>
-<li><strong>Anrufe:</strong> Der Ton läuft über unseren Server, damit niemand die IP-Adresse des anderen sieht. Wir zeichnen nichts auf.</li>
 <li><strong>Meldungen:</strong> Meldest du etwas, speichern wir den gemeldeten Inhalt, den Grund und die Kennungen der Beteiligten. Nach der Entscheidung löschen wir Bilder und Ton sofort, den Rest nach 180 Tagen.</li>
 <li><strong>Technische Daten:</strong> Deine IP-Adresse wird für die Verbindung gebraucht. Gegen massenhaft neue Konten nutzen wir einen täglich wechselnden, gekürzten Prüfwert davon.</li>
 <li><strong>Statistik:</strong> Wir zählen Besuche, Fragen und Antworten pro Tag, ohne Bezug zu Personen.</li>
@@ -39,7 +38,7 @@ export const datenschutz = () => rahmen(`Datenschutz – ${N}`, `<h1>Datenschutz
 <h2>Was in deinem Browser liegt</h2>
 <p>Dein Verlauf, deine Kennung und deine Einstellungen liegen im Speicher deines Browsers. Das ist für den Dienst unbedingt nötig (§ 25 Abs. 2 Nr. 2 TDDDG). Cookies zu Werbe- oder Analysezwecken gibt es nicht.</p>
 <h2>Rechtsgrundlagen</h2>
-<p>Konto, Vermittlung, Nachfragen, Teilen und Anrufe: Art. 6 Abs. 1 lit. b DSGVO. Meldungen, Sperren und Schutz vor Missbrauch: Art. 6 Abs. 1 lit. f DSGVO, unser Interesse ist ein sicherer Dienst, sowie lit. c, soweit uns das Gesetz dazu verpflichtet.</p>
+<p>Konto, Vermittlung, Nachfragen und Teilen: Art. 6 Abs. 1 lit. b DSGVO. Meldungen, Sperren und Schutz vor Missbrauch: Art. 6 Abs. 1 lit. f DSGVO, unser Interesse ist ein sicherer Dienst, sowie lit. c, soweit uns das Gesetz dazu verpflichtet.</p>
 <h2>Hosting</h2>
 <p>Die Seite läuft bei Cloudflare, Inc., 101 Townsend St, San Francisco, CA 94107, USA, als Auftragsverarbeiter. Datenbank und Vermittlung sind auf den Rechtsraum EU festgelegt. Weil Cloudflare ein weltweites Netz betreibt, können Verbindungsdaten auch in den USA verarbeitet werden. Grundlage dafür sind der Angemessenheitsbeschluss zum EU-US Data Privacy Framework und Standardvertragsklauseln.</p>
 <h2>Deine Rechte</h2>
@@ -50,7 +49,7 @@ export const bedingungen = () => rahmen(`Nutzungsbedingungen – ${N}`, `<h1>Nut
 <h2>Was ${N} ist</h2>
 <p>${N} ist eine Fake KI: Es sieht aus wie ein KI-Chat, aber die Antworten kommen von anderen Nutzern, die eine KI spielen. Das ist Unterhaltung. Verlass dich nicht auf Antworten, vor allem nicht bei Gesundheit, Recht oder Geld. Eine echte KI antwortet hier nicht. Fragen, die als „Übungsfrage“ gekennzeichnet sind, kommen von uns.</p>
 <h2>Alter</h2>
-<p>Du musst mindestens ${MINDESTALTER} Jahre alt sein. Bilder, Sprachnachrichten, Anrufe und Nachfragen an dieselbe PappKI sind ab 18. Wer beim Alter falsche Angaben macht, kann gesperrt werden.</p>
+<p>Du musst mindestens ${MINDESTALTER} Jahre alt sein. Bilder, Sprachnachrichten und Nachfragen an dieselbe PappKI sind ab 18. Wer beim Alter falsche Angaben macht, kann gesperrt werden.</p>
 <h2>Verhaltensregeln</h2>
 <ol>
 <li>Keine Namen, Adressen, Schulen, Kontaktdaten oder Profile in sozialen Netzwerken nennen oder erfragen.</li>

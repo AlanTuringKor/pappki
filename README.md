@@ -30,7 +30,7 @@ git push -u origin main
 
 Auf GitHub `public/einstellungen.js` öffnen, auf den Stift klicken und unter `BETREIBER` Name, Anschrift und E-Mail eintragen. **Commit changes**. Daraus entstehen Impressum und Datenschutzerklärung.
 
-In derselben Datei schaltest du Bild, Stimme und Anruf an oder aus und änderst Preise und Denkzeiten.
+In derselben Datei schaltest du Bild, Zeichnung und Stimme an oder aus und änderst Preise und Denkzeiten.
 
 ## 3. Bei Cloudflare starten
 
@@ -46,7 +46,13 @@ Jede Änderung auf GitHub geht ab jetzt automatisch online.
 
 1. In Cloudflare den Worker `pappki` öffnen, **Settings**, **Variables and Secrets**, **Add**.
 2. Typ **Secret**, Name `ADMIN_KEY`, als Wert ein langes Passwort, **Deploy**.
-3. `/verwaltung` an deine Adresse hängen und anmelden. Dort siehst du Besuche, Fragen, Wartezeiten und Meldungen.
+3. `/verwaltung` an deine Adresse hängen und anmelden. Die Seite ist nirgends verlinkt und für Suchmaschinen gesperrt.
+
+Oben siehst du live, wie viele Beantworter und Fragensteller gerade da sind, darunter Besuche, Fragen, Wartezeiten und Meldungen.
+
+- **Beantworter** sind eingestempelt, warten also auf Fragen oder schreiben gerade eine Antwort.
+- **Fragensteller** sind alle anderen mit Konto, die die Seite offen haben.
+- **Besucher ohne Konto** haben die Seite offen, aber noch nichts gefragt oder beantwortet.
 
 ## 5. Eigene Domain
 

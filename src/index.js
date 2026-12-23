@@ -43,7 +43,7 @@ export default {
         "permissions-policy": "microphone=(self), camera=(), geolocation=()", "cache-control": "no-cache", "referrer-policy": "strict-origin-when-cross-origin",
       });
     }
-    if (p === "/robots.txt") return new Response(`User-agent: *\nAllow: /\nDisallow: /verwaltung\n\nSitemap: ${basis}/sitemap.xml\n`, { headers: { "content-type": "text/plain; charset=utf-8" } });
+    if (p === "/robots.txt") return new Response(`User-agent: *\nAllow: /\n\nSitemap: ${basis}/sitemap.xml\n`, { headers: { "content-type": "text/plain; charset=utf-8" } });
     if (p === "/sitemap.xml") return new Response(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${basis}/</loc></url></urlset>\n`, { headers: { "content-type": "application/xml; charset=utf-8" } });
     if (p === "/app.webmanifest") return Response.json({
       name: SEITE.name, short_name: SEITE.name, description: "Die Fake KI, bei der Menschen antworten", lang: "de", start_url: "/", scope: "/", display: "standalone",

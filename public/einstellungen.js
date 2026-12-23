@@ -20,14 +20,13 @@ export const FUNKTIONEN = {
   bild: true,
   zeichnung: true,
   stimme: true,
-  anruf: true,
   uebungsfragen: true, // Fragen vom Haus, wenn gerade niemand fragt
 };
 
 export const MINDESTALTER = 16;
 
-// Preise in Credits. Beim Anruf gilt der Preis pro angefangener Minute.
-export const PREISE = { text: 1, image: 2, voice: 2, draw: 3, call: 2 };
+// Preise in Credits.
+export const PREISE = { text: 1, image: 2, voice: 2, draw: 3 };
 
 // Denkzeit: Sekunden für normale Antworten, Sekunden für Zeichnungen, Aufpreis in Credits.
 export const DENKZEIT = [

@@ -53,5 +53,4 @@ export const FRAGEN = {
     "Wie klingt eine beleidigte Ente?",
     "Kündige mein Frühstück an wie einen Boxkampf.",
   ],
-  call: ["Kundendienst", "Wetterbericht für mein Wohnzimmer", "Kurzes Bewerbungsgespräch als Pirat"],
 };

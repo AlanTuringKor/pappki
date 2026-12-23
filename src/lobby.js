@@ -3,17 +3,16 @@ import { FUNKTIONEN, PREISE, DENKZEIT, MINDESTALTER } from "../public/einstellun
 import { FRAGEN } from "../public/fragen.js";
 import { klingtNachKrise } from "../public/krise.js";
 
-const MODI = ["text", "image", "draw", "voice", "call"];
-const AB18 = new Set(["image", "voice", "call"]);
+const MODI = ["text", "image", "draw", "voice"];
+const AB18 = new Set(["image", "voice"]);
 const AN = {
-  text: true, image: FUNKTIONEN.bild, draw: FUNKTIONEN.zeichnung,
-  voice: FUNKTIONEN.stimme, call: FUNKTIONEN.anruf,
+  text: true, image: FUNKTIONEN.bild, draw: FUNKTIONEN.zeichnung, voice: FUNKTIONEN.stimme,
 };
 const GRUENDE = ["beleidigung", "hass", "sexuell", "gewalt", "daten", "echteki", "spam", "anderes"];
 const MIN = 60e3, STD = 60 * MIN, TAG = 24 * STD;
 const WARTEN_MAX = 10 * MIN;       // so lange wartet eine Frage auf eine freie PappKI
 const BLOB_MAX = 1_000_000;        // größte Bild- oder Tondatei in Bytes
-const ANRUF_MAX = 10;              // Minuten
+const LEBT = 2 * MIN;              // ohne Lebenszeichen seit dieser Zeit zählt eine Verbindung nicht mehr als online
 const GESPERRTE_NAMEN = /hitler|nazi|himmler|goebbels|göbbels|heil|admin|operator|betreiber|pappki|fakeki|support|nigg|neger|kanak|fotz|hure|fick|\b88\b|1488/i;
 
 const enc = new TextEncoder(), dec = new TextDecoder();
@@ -54,7 +53,7 @@ export class Lobby extends DurableObject {
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
     for (const ws of ctx.getWebSockets()) {
       const a = ws.deserializeAttachment() || {};
-      this.verb.set(ws, { uid: a.uid || null, dienst: a.dienst || null, frei: Date.now(), job: null, fehl: 0, tok: 40, tz: Date.now(), ip: a.ip });
+      this.verb.set(ws, { uid: a.uid || null, dienst: a.dienst || null, frei: Date.now(), job: null, fehl: 0, tok: 40, tz: a.t || 0, ip: a.ip }); // tz nicht auf jetzt setzen, sonst wirken tote Verbindungen nach dem Aufwachen lebendig
     }
     this.weiter();
   }
@@ -89,7 +88,7 @@ export class Lobby extends DurableObject {
       if (roh.includes(":")) roh = roh.split(":").slice(0, 4).join(":"); // IPv6: ein Anschluss hat viele Adressen
       const ip = hex(await crypto.subtle.digest("SHA-256", enc.encode(this.salz + berlinTag() + roh))).slice(0, 12);
       this.ctx.acceptWebSocket(server);
-      server.serializeAttachment({ ip });
+      server.serializeAttachment({ ip, t: Date.now() });
       this.verb.set(server, {
         uid: null, dienst: null, frei: 0, job: null, fehl: 0, tok: 40, tz: Date.now(),
         ip,
@@ -108,14 +107,13 @@ export class Lobby extends DurableObject {
   }
   *sockets(uid) { for (const [ws, v] of this.verb) if (v.uid === uid) yield ws; }
   anAlle(uid, o) { let n = 0; for (const ws of this.sockets(uid)) { this.sende(ws, o); n++; } return n; }
-  merke(ws) { const v = this.verb.get(ws); try { ws.serializeAttachment({ uid: v.uid, dienst: v.dienst, ip: v.ip }); } catch {} }
+  merke(ws) { const v = this.verb.get(ws); try { ws.serializeAttachment({ uid: v.uid, dienst: v.dienst, ip: v.ip, t: Date.now() }); } catch {} }
 
   async webSocketMessage(ws, msg) {
     const v = this.verb.get(ws);
     if (!v) return;
     if (typeof msg !== "string") {
       const b = new Uint8Array(msg);
-      if (b[0] === 2) return this.ton(ws, v, msg);
       if (b.length < 6 || b.length > BLOB_MAX + 20000) return this.sende(ws, { t: "fehler", c: "zugross" });
       const n = new DataView(b.buffer, b.byteOffset).getUint32(1);
       if (n > 20000) return;
@@ -156,9 +154,7 @@ export class Lobby extends DurableObject {
     this.verb.delete(ws);
     if (v.job) this.jobZurueck(v.job, v.uid, false);
     if (v.uid && ![...this.sockets(v.uid)].length) {
-      for (const q of this.fragen.values()) if (q.von === v.uid) {
-        if (q.modus === "call") this.anrufEnde(q, "getrennt"); else q.getrennt = Date.now();
-      }
+      for (const q of this.fragen.values()) if (q.von === v.uid) q.getrennt = Date.now();
     }
     this.weiter();
   }
@@ -204,7 +200,7 @@ export class Lobby extends DurableObject {
     if (m.neu) this.zaehl("besuche");
     this.sende(ws, this.ich(u));
     const offen = [];
-    for (const q of this.fragen.values()) if (q.von === u.id && q.modus !== "call") { q.getrennt = 0; offen.push([q.id, q.status]); }
+    for (const q of this.fragen.values()) if (q.von === u.id) { q.getrennt = 0; offen.push([q.id, q.status]); }
     this.sende(ws, { t: "offen", q: offen });
     for (const p of this.post.get(u.id) || []) this.liefere(ws, p);
     this.post.delete(u.id);
@@ -297,17 +293,17 @@ export class Lobby extends DurableObject {
     if (!MODI.includes(modus) || !AN[modus] || !stufe) return nein("modus");
     if (AB18.has(modus) && !u.adult) return nein("alter");
     const text = sauber(m.text, 1000);
-    if (!text && modus !== "call") return nein("leer");
+    if (!text) return nein("leer");
     if (klingtNachKrise(text)) return nein("krise");
     const offen = [...this.fragen.values()].filter((q) => q.von === u.id);
-    if (offen.length >= 3 || (modus === "call" && offen.some((q) => q.modus === "call"))) return nein("offen");
-    let preis = PREISE[modus] + (modus === "call" ? 0 : stufe.plus), gratis = false;
+    if (offen.length >= 3) return nein("offen");
+    let preis = PREISE[modus] + stufe.plus, gratis = false;
     if (modus === "text" && u.gratis && !stufe.plus && !offen.some((q) => q.gratis)) { gratis = true; preis = 0; }
     if (u.credits - u.belegt < preis) return nein("credits");
     u.belegt += preis;
     const q = {
       id: zufall(8), von: u.id, modus, text, vor: m.vor && typeof m.vor === "object" ? { f: sauber(m.vor.f, 1000), a: sauber(m.vor.a, 1500) } : null,
-      sek: modus === "draw" ? stufe.zeichnen : modus === "call" ? 30 : stufe.sek, preis, gratis, neu: Date.now(), status: "wartet", nicht: new Set(), getrennt: 0,
+      sek: modus === "draw" ? stufe.zeichnen : stufe.sek, preis, gratis, neu: Date.now(), status: "wartet", nicht: new Set(), getrennt: 0,
     };
     this.fragen.set(q.id, q);
     this.zaehl("fragen"); this.zaehl("fragen_" + modus);
@@ -319,7 +315,7 @@ export class Lobby extends DurableObject {
 
   m_abbruch(ws, v, u, m) {
     const q = this.fragen.get(m.qid);
-    if (q && q.von === u.id) q.modus === "call" ? this.anrufEnde(q, "aufgelegt") : this.frageEnde(q, "abgebrochen");
+    if (q && q.von === u.id) this.frageEnde(q, "abgebrochen");
   }
 
   imDienst(q) {
@@ -351,7 +347,7 @@ export class Lobby extends DurableObject {
   gib(q, ws, v) {
     v.job = q.id; q.ki = v.uid; q.kiWs = ws; q.status = "denkt"; q.seit = Date.now(); q.frist = Date.now() + q.sek * 1000 + 4000;
     this.sende(ws, { t: "job", qid: q.id, modus: q.modus, text: q.text, vor: q.vor, sek: q.sek, uebung: !!q.uebung });
-    if (!q.uebung) this.anAlle(q.von, { t: "stand", qid: q.id, s: q.modus === "call" ? "klingelt" : "denkt" });
+    if (!q.uebung) this.anAlle(q.von, { t: "stand", qid: q.id, s: "denkt" });
   }
 
   jobZurueck(qid, uid, verpasst) {
@@ -360,8 +356,7 @@ export class Lobby extends DurableObject {
     const v = this.verb.get(q.kiWs);
     if (v) { v.job = null; v.frei = Date.now(); if (verpasst) v.fehl++; }
     if (q.uebung) { this.fragen.delete(qid); return; }
-    if (q.status === "spricht") return this.anrufEnde(q, "getrennt");
-    q.nicht.add(uid); q.status = "wartet"; q.ki = null; q.kiWs = null; q.frist = 0; q.warnung = false;
+    q.nicht.add(uid); q.status = "wartet"; q.ki = null; q.kiWs = null; q.frist = 0;
     this.anAlle(q.von, { t: "stand", qid, s: "wartet", dienst: this.imDienst(q) });
     this.verteile();
   }
@@ -395,7 +390,7 @@ export class Lobby extends DurableObject {
 
   async m_antwort(ws, v, u, m) {
     const q = this.fragen.get(m.qid);
-    if (!q || v.job !== q.id || q.modus === "call") return this.sende(ws, { t: "job_ende", qid: m.qid, g: "zeit" });
+    if (!q || v.job !== q.id) return this.sende(ws, { t: "job_ende", qid: m.qid, g: "zeit" });
     let text = "", datei = null, mime = "";
     if (q.modus === "text") {
       text = sauber(m.text, 2000);
@@ -524,8 +519,7 @@ export class Lobby extends DurableObject {
     const n = this.sql.exec("SELECT COUNT(DISTINCT von) n FROM meldung WHERE gegen=? AND status='offen' AND ts>?", gegen, Date.now() - TAG).one().n;
     const g = this.konto(gegen);
     if (g && n >= 3 && g.pause < Date.now()) this.pausiere(g, TAG, m.grund, true);
-    if (q && v.job === q.id && q.status !== "spricht") { this.sende(ws, { t: "job_ende", qid: q.id, g: "gemeldet" }); this.jobZurueck(q.id, u.id, false); }
-    else if (q && q.modus === "call") this.anrufEnde(q, "aufgelegt");
+    if (q && v.job === q.id) { this.sende(ws, { t: "job_ende", qid: q.id, g: "gemeldet" }); this.jobZurueck(q.id, u.id, false); }
   }
   pausiere(u, dauer, grund, vorlaeufig) {
     const bis = Date.now() + dauer;
@@ -537,7 +531,7 @@ export class Lobby extends DurableObject {
       if (j) { this.sende(ws, { t: "job_ende", qid: j, g: "pause" }); this.jobZurueck(j, u.id, false); }
       this.sende(ws, { t: "dienst", an: false });
     }
-    for (const q of [...this.fragen.values()]) if (q.von === u.id) q.modus === "call" ? this.anrufEnde(q, "getrennt") : this.frageEnde(q, "abgebrochen");
+    for (const q of [...this.fragen.values()]) if (q.von === u.id) this.frageEnde(q, "abgebrochen");
     this.meld(u);
   }
   m_einspruch(ws, v, u, m) {
@@ -652,69 +646,6 @@ export class Lobby extends DurableObject {
     }
   }
 
-  // ---------- Anruf: Ton läuft über den Server, damit niemand die IP-Adresse des anderen sieht ----------
-
-  m_annehmen(ws, v, u, m) {
-    const q = this.fragen.get(m.qid);
-    if (!q || v.job !== q.id || q.modus !== "call" || q.status !== "denkt") return;
-    q.frist = Date.now() + 30e3;
-    if (u.verwarnt > 0) { q.status = "warnung"; this.anAlle(q.von, { t: "warnung", qid: q.id }); return; }
-    this.anrufStart(q);
-  }
-  m_trotzdem(ws, v, u, m) {
-    const q = this.fragen.get(m.qid);
-    if (!q || q.von !== u.id || q.status !== "warnung") return;
-    if (m.ja) return this.anrufStart(q);
-    this.anrufEnde(q, "abgebrochen");
-  }
-  anrufStart(q) {
-    const f = this.konto(q.von);
-    q.vonWs = [...this.sockets(q.von)][0];
-    if (!q.vonWs || !f) return this.anrufEnde(q, "getrennt");
-    f.belegt = Math.max(0, f.belegt - q.preis); q.preis = 0;
-    q.status = "spricht"; q.start = Date.now(); q.minuten = 0; q.frist = 0;
-    this.minute(q);
-    for (const w of [q.vonWs, q.kiWs]) this.sende(w, { t: "anruf_start", qid: q.id });
-    this.zaehl("anrufe");
-  }
-  minute(q) {
-    const f = this.konto(q.von), k = this.konto(q.ki), p = PREISE.call;
-    if (!f || !k) return this.anrufEnde(q, "getrennt");
-    if (q.minuten >= ANRUF_MAX) return this.anrufEnde(q, "lang");
-    if (f.credits - f.belegt < p) return this.anrufEnde(q, "credits");
-    q.minuten++;
-    this.setze(f, { credits: f.credits - p });
-    this.lohn(k, "call", 1);
-    this.meld(f); this.meld(k);
-  }
-  m_auflegen(ws, v, u, m) {
-    const q = this.fragen.get(m.qid);
-    if (q && q.modus === "call" && (q.von === u.id || v.job === q.id)) {
-      if (q.status === "denkt" && v.job === q.id) return this.jobZurueck(q.id, u.id, false);
-      this.anrufEnde(q, "aufgelegt");
-    }
-  }
-  async anrufEnde(q, g) {
-    if (!this.fragen.delete(q.id)) return;
-    const f = this.nutzer.get(q.von);
-    if (f) { f.belegt = Math.max(0, f.belegt - q.preis); this.meld(f); }
-    const v = q.kiWs && this.verb.get(q.kiWs);
-    if (v && v.job === q.id) { v.job = null; v.frei = Date.now(); }
-    const sek = q.start ? Math.round((Date.now() - q.start) / 1000) : 0;
-    const tok = sek && q.ki ? await this.beleg({ q: q.id, f: q.von, k: q.ki, m: "call", t: Date.now(), h: await this.abdruck(q.text, "", null) }) : null;
-    this.anAlle(q.von, { t: "anruf_ende", qid: q.id, g, sek, tok });
-    if (q.kiWs) this.sende(q.kiWs, { t: "anruf_ende", qid: q.id, g, sek, tok, ki: true });
-    this.weiter();
-  }
-  ton(ws, v, msg) {
-    if (msg.byteLength > 8000 || !v.uid) return;
-    for (const q of this.fragen.values()) {
-      if (q.status !== "spricht") continue;
-      const zu = q.kiWs === ws ? q.vonWs : q.vonWs === ws ? q.kiWs : null;
-      if (zu) { try { zu.send(msg); } catch {} return; }
-    }
-  }
-
   // ---------- Takt ----------
 
   weiter() {
@@ -726,10 +657,8 @@ export class Lobby extends DurableObject {
   tick() {
     const t = Date.now();
     for (const q of [...this.fragen.values()]) {
-      if (q.status === "spricht") { if (t - q.start >= q.minuten * MIN) this.minute(q); continue; }
       if (q.frist && t > q.frist) {
         const ws = q.kiWs, v = this.verb.get(ws);
-        if (q.status === "warnung") { this.anrufEnde(q, "abgebrochen"); continue; }
         this.sende(ws, { t: "job_ende", qid: q.id, g: "zeit" });
         this.jobZurueck(q.id, q.ki, true);
         if (v && v.fehl >= 2) { v.dienst = null; v.job = null; this.merke(ws); this.sende(ws, { t: "dienst", an: false, g: "schlaf" }); }
@@ -816,12 +745,10 @@ export class Lobby extends DurableObject {
     }
     if (url.pathname === "/verwaltung") {
       if (req.method === "POST") return j(await this.entscheide(await req.json()));
+      if (url.searchParams.has("live")) return j(this.live());
       this.zaehlSichern();
-      const on = new Set(), di = new Set();
-      for (const [, v] of this.verb) { if (v.uid) on.add(v.uid); if (v.dienst) di.add(v.uid); }
       return j({
-        online: on.size, verbindungen: this.verb.size, dienst: di.size, wartend: [...this.fragen.values()].filter((q) => q.status === "wartet").length,
-        nutzer: this.sql.exec("SELECT COUNT(*) n FROM nutzer").one().n, speicher: this.sql.databaseSize,
+        live: this.live(), nutzer: this.sql.exec("SELECT COUNT(*) n FROM nutzer").one().n,
         tage: this.sql.exec("SELECT tag,k,n FROM zahl WHERE tag>=? ORDER BY tag DESC", berlinTag(Date.now() - 14 * TAG)).toArray(),
         meldungen: this.sql.exec(`SELECT m.id,m.ts,m.gegen,m.seite,m.modus,m.grund,m.notiz,m.frage,m.antwort,m.mime,m.status,m.einspruch,u.nick,u.verwarnt,u.pause
           FROM meldung m LEFT JOIN nutzer u ON u.id=m.gegen WHERE m.status IN ('offen','einspruch') ORDER BY m.id LIMIT 100`).toArray(),
@@ -833,6 +760,24 @@ export class Lobby extends DurableObject {
       return r?.datei ? new Response(r.datei, { headers: { "content-type": r.mime, "cache-control": "no-store" } }) : j(null, 404);
     }
     return j(null, 404);
+  }
+
+  // Wer gerade da ist. Jede Person zählt einmal, auch mit mehreren Tabs. Wer im Dienst ist, zählt nur als Beantworter.
+  live() {
+    const da = new Set(), dienst = new Set(), schreibt = new Set(), fragt = new Set(), grenze = Date.now() - LEBT;
+    let besucher = 0, wartend = 0;
+    for (const [ws, v] of this.verb) {
+      if (Math.max(v.tz, +(this.ctx.getWebSocketAutoResponseTimestamp(ws) || 0)) < grenze) continue; // Handy gesperrt oder Verbindung tot
+      if (!v.uid) { besucher++; continue; }
+      da.add(v.uid);
+      if (v.dienst) dienst.add(v.uid);
+      if (v.job && !this.fragen.get(v.job)?.uebung) schreibt.add(v.uid);
+    }
+    for (const q of this.fragen.values()) if (!q.uebung) {
+      if (q.status === "wartet") wartend++;
+      if (da.has(q.von) && !dienst.has(q.von)) fragt.add(q.von);
+    }
+    return { beantworter: dienst.size, schreibt: schreibt.size, fragesteller: da.size - dienst.size, fragt: fragt.size, besucher, wartend };
   }
 
   async entscheide(m) {

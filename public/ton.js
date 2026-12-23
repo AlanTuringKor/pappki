@@ -36,35 +36,20 @@ export class Mikro {
     if (a.state !== "running") await a.resume();
     this.q = a.createMediaStreamSource(this.strom);
     this.w = new AudioWorkletNode(a, "aufnahme", { numberOfInputs: 1, numberOfOutputs: 1 });
-    this.w.port.onmessage = (e) => { if (!this.stumm) beiStueck(packe(e.data), laut(e.data)); };
+    this.w.port.onmessage = (e) => { beiStueck(packe(e.data)); };
     this.q.connect(this.w); this.w.connect(a.destination); // Ausgabe ist stumm, hält aber den Knoten in Safari am Laufen
   }
   aus() { this.strom?.getTracks().forEach((t) => t.stop()); try { this.q?.disconnect(); this.w?.disconnect(); } catch {} this.w = this.q = this.strom = null; }
-}
-const laut = (f) => { let s = 0; for (const x of f) s += x * x; return Math.min(1, Math.sqrt(s / f.length) * 5); };
-
-export class Lautsprecher {
-  constructor() { this.a = audio(); this.t = 0; }
-  spiele(ulaw) {
-    const f = new Float32Array(ulaw.length); for (let i = 0; i < f.length; i++) f[i] = TAB[ulaw[i]] / 32768;
-    const b = this.a.createBuffer(1, f.length, RATE); b.copyToChannel(f, 0);
-    const q = this.a.createBufferSource(); q.buffer = b; q.connect(this.a.destination);
-    const j = this.a.currentTime;
-    if (this.t < j + 0.02) this.t = j + 0.14; // Puffer nach einer Lücke
-    if (this.t > j + 0.9) return laut(f);      // zu weit hinterher: Stück auslassen
-    q.start(this.t); this.t += b.duration;
-    return laut(f);
-  }
 }
 
 export function klingel(art = "frage") {
   try {
     const a = audio(), t = a.currentTime + 0.02;
-    (art === "anruf" ? [[660, 0], [880, 0.16], [660, 0.5], [880, 0.66]] : art === "gut" ? [[784, 0], [1047, 0.1]] : [[587, 0], [880, 0.13]]).forEach(([f, s]) => {
+    (art === "gut" ? [[784, 0], [1047, 0.1]] : [[587, 0], [880, 0.13]]).forEach(([f, s]) => {
       const o = a.createOscillator(), g = a.createGain(); o.type = "triangle"; o.frequency.value = f;
       g.gain.setValueAtTime(0, t + s); g.gain.linearRampToValueAtTime(0.16, t + s + 0.012); g.gain.exponentialRampToValueAtTime(0.0008, t + s + 0.3);
       o.connect(g).connect(a.destination); o.start(t + s); o.stop(t + s + 0.32);
     });
-    navigator.vibrate?.(art === "anruf" ? [200, 100, 200] : 120);
+    navigator.vibrate?.(120);
   } catch {}
 }
