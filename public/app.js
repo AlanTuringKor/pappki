@@ -1,0 +1,654 @@
+import { SEITE, FUNKTIONEN, PREISE, DENKZEIT, MINDESTALTER } from "./einstellungen.js";
+import { FRAGEN } from "./fragen.js";
+import { klingtNachKrise } from "./krise.js";
+import { h, ikon, zeichen, geladen, frage, toast, wann } from "./dom.js";
+import { alle, lege, nimm, leere, merk, weiss } from "./speicher.js";
+import { wav, audio, Mikro, Lautsprecher, klingel } from "./ton.js";
+import { brett } from "./malen.js";
+
+const $ = (s) => document.querySelector(s), N = SEITE.name;
+const MODI = { text: ["Text", "text"], image: ["Bild", "bild"], draw: ["Zeichnung", "stift"], voice: ["Stimme", "welle"], call: ["Anruf", "hoerer"] };
+const AN = { text: true, image: FUNKTIONEN.bild, draw: FUNKTIONEN.zeichnung, voice: FUNKTIONEN.stimme, call: FUNKTIONEN.anruf };
+const AB18 = ["image", "voice", "call"];
+const GRUENDE = [["beleidigung", "Beleidigung oder Belästigung"], ["hass", "Hass oder Diskriminierung"], ["sexuell", "Sexueller Inhalt"], ["gewalt", "Gewalt oder Straftat"], ["daten", "Persönliche Daten"], ["echteki", "Antwort einer echten KI kopiert"], ["spam", "Spam oder immer dieselbe Antwort"], ["anderes", "Etwas anderes"]];
+const grundText = (g) => (GRUENDE.find((x) => x[0] === g) || ["", "Verstoß gegen die Regeln"])[1];
+const cr = (n) => `${n} ${n === 1 ? "Credit" : "Credits"}`;
+const DENKT = {
+  text: ["Denkt nach", "Durchsucht das Gedächtnis", "Blättert im Wörterbuch", "Wiegt Quellen ab", "Formuliert es noch mal höflicher", "Tut sehr beschäftigt"],
+  draw: ["Spitzt den Bleistift", "Mischt Farben", "Radiert noch mal", "Tritt einen Schritt zurück", "Setzt die Signatur"],
+  image: ["Sucht das richtige Motiv", "Stellt scharf", "Rückt etwas zurecht"], voice: ["Räuspert sich", "Übt die Betonung", "Nimmt noch mal auf"],
+};
+
+document.querySelectorAll("[data-i]").forEach((e) => e.prepend(ikon(e.dataset.i)));
+document.querySelectorAll("[data-m]").forEach((b) => { if (!AN[b.dataset.m]) b.hidden = true; });
+
+// ---------- Zustand ----------
+
+let ich = null, konto = weiss("konto", null), ws = null, bereit = false, versuch = 0, wartend = [], ersterGruss = true;
+let chats = [], chat = null, arbeit = [], ansicht = "chat";
+let modus = "text", denk = 1, nachfrage = null;
+let dienst = false, modi = weiss("modi", ["text"]), job = null, jobUhr = null, regelnOk = weiss("regeln", false);
+let ton = weiss("ton", true), anruf = null, installieren = null, briefe = null, sperren = null, rang = { p: "woche", m: "", d: null };
+const unterwegs = new Map(); // cid -> { chat, e }
+
+// ---------- Verbindung ----------
+
+function verbinde() {
+  if (ws && ws.readyState < 2) return;
+  ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`); ws.binaryType = "arraybuffer";
+  const w = ws;
+  w.onopen = () => { bereit = true; roh({ t: "hallo", ...(konto || {}), neu: ersterGruss }); ersterGruss = false; $("#funk").hidden = true; };
+  w.onmessage = (e) => { if (e.data === "pong") return; typeof e.data === "string" ? empfang(JSON.parse(e.data)) : empfangDatei(new Uint8Array(e.data)); };
+  w.onclose = () => {
+    if (ws !== w) return;
+    bereit = false; if (anruf) anrufZu({ g: "getrennt" }); if (job) jobEnde(null);
+    versuch++; if (versuch > 1) $("#funk").hidden = false;
+    setTimeout(verbinde, Math.min(15000, 600 * 2 ** Math.min(versuch, 5)) * (0.7 + Math.random() * 0.6));
+  };
+}
+setInterval(() => { if (ws?.readyState === 1) ws.send("ping"); }, 40000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden && (!ws || ws.readyState > 1)) verbinde(); });
+const roh = (o) => { if (ws?.readyState === 1) ws.send(JSON.stringify(o)); };
+function sende(o, datei) {
+  if (!ich || ws?.readyState !== 1) { wartend.push([o, datei]); return; }
+  if (!datei) return roh(o);
+  const k = new TextEncoder().encode(JSON.stringify(o)), b = new Uint8Array(5 + k.length + datei.length);
+  b[0] = 1; new DataView(b.buffer).setUint32(1, k.length); b.set(k, 5); b.set(datei, 5 + k.length); ws.send(b);
+}
+function empfangDatei(b) {
+  if (b[0] === 2) { if (anruf?.aus) anruf.pegel(1, anruf.aus.spiele(b.subarray(1))); return; }
+  const n = new DataView(b.buffer).getUint32(1), k = JSON.parse(new TextDecoder().decode(b.subarray(5, 5 + n)));
+  k.datei = b.slice(5 + n); empfang(k);
+}
+
+const EMPFANG = {
+  gast(m) { versuch = 0; if (m.falsch) { konto = null; merk("konto"); } if (ich) { ich = null; kopf(); zeige(); } },
+  konto(m) { konto = { uid: m.uid, key: m.key }; merk("konto", konto); navigator.storage?.persist?.().catch(() => {}); },
+  ich(m) {
+    versuch = 0; const erst = !ich; ich = m; kopf();
+    if (erst) {
+      const w = wartend; wartend = []; w.forEach(([o, d]) => sende(o, d));
+      if (dienst) sende({ t: "dienst", an: true, modi });
+      const nf = offene().filter(({ e }) => e.qid?.[0] === "n").map(({ e }) => e.qid.slice(1)); if (nf.length) sende({ t: "nf_hole", ids: nf });
+    }
+    if (ansicht === "einstellungen" || ansicht === "arbeit") if (!job && !document.activeElement?.matches?.(".feld")) zeige();
+  },
+  offen(m) {
+    const da = new Map(m.q);
+    for (const { c, e } of offene()) if (e.qid && e.qid[0] !== "n" && e.modus !== "call") { da.has(e.qid) ? (e.s = da.get(e.qid)) : ueber(c, e, "weg"); }
+    verlauf();
+  },
+  frage_ok(m) {
+    const u = unterwegs.get(m.cid); if (!u) return; unterwegs.delete(m.cid);
+    u.e.qid = m.qid; u.e.s = m.nachfrage ? "nachfrage" : "wartet"; u.f.text = m.text; u.e.ab = Date.now(); sichere(u.c); verlauf();
+    if (anruf && u.e.modus === "call") { anruf.qid = m.qid; anruf.e = u.e; }
+  },
+  frage_nein(m) {
+    const u = unterwegs.get(m.cid); if (!u) return; unterwegs.delete(m.cid);
+    u.c.n = u.c.n.filter((x) => x !== u.f && x !== u.e); sichere(u.c); if (anruf && u.e.modus === "call") anrufZu(null);
+    if (!$("#eingabe").value) { $("#eingabe").value = u.f.text; hoehe(); } verlauf(); neinSagen(m.c);
+  },
+  stand(m) {
+    const f = finde(m.qid); if (!f) return;
+    if (m.s === "wartet" || m.s === "denkt" || m.s === "klingelt") { f.e.s = m.s; f.e.dienst = m.dienst; if (m.s !== "wartet") f.e.seit = Date.now(); if (anruf?.warnung && m.s === "wartet") anruf.warnung(false); }
+    else ueber(f.c, f.e, m.s);
+    verlauf();
+  },
+  antwort(m) {
+    const f = finde(m.qid); if (!f || f.e.s === "fertig") return;
+    Object.assign(f.e, { s: "fertig", text: m.text, sek: m.sek, tok: m.tok, name: m.name, mime: m.mime, modus: m.modus, ts: Date.now() });
+    if (m.datei) f.e.datei = m.datei;
+    f.c.ts = Date.now(); sichere(f.c); seite();
+    if (chat === f.c && ansicht === "chat") { if (!m.datei) f.e.tippt = true; verlauf(true); }
+    else toast(`${N} hat geantwortet.`, "Ansehen", () => oeffne(f.c));
+    if (document.hidden && ton) klingel("gut");
+  },
+  zurueck(m) { const s = new Set(m.q); for (const a of arbeit) if (s.has(a.id)) nimm("arbeit", a.id); arbeit = arbeit.filter((a) => !s.has(a.id)); if (ansicht === "arbeit" && !job) zeige(); },
+
+  dienst(m) {
+    if (m.an && !dienst && !(heute(schicht?.ab) && !schicht.bis && Date.now() - (schicht.da || 0) < 120000)) { schicht = { ab: Date.now(), n: heute(schicht?.ab) ? schicht.n : 0 }; frisch = "ab"; }
+    if (!m.an && dienst && schicht) { schicht.bis = Date.now(); frisch = "bis"; }
+    if (schicht) { schicht.da = Date.now(); merk("schicht", schicht); }
+    dienst = m.an; kopf(); if (!dienst) { jobEnde(null); if (m.g === "schlaf") toast("Du hast zweimal nicht geantwortet. Deine Schicht ist beendet.", null, null, 8000); }
+    if (ansicht === "arbeit") zeige();
+  },
+  job(m) {
+    jobEnde(null); job = { ...m, bis: Date.now() + m.sek * 1000 };
+    if (ton) klingel(m.modus === "call" ? "anruf" : "frage");
+    if (document.hidden) document.title = "Neue Frage!";
+    if (ansicht === "arbeit") { zeige(); $("#v-seite").scrollTop = 0; } else job.toast = toast(m.modus === "call" ? "Jemand ruft an." : "Neue Frage für dich.", "Öffnen", () => (location.hash = "#/arbeit"), m.sek * 1000);
+  },
+  job_ende(m) {
+    if (!job || job.qid !== m.qid) return;
+    const T = { zeit: "Die Zeit ist um.", abgebrochen: "Die Frage wurde zurückgezogen.", echt: "Eine echte Frage ist da.", weg: "Der Fragende ist nicht mehr da.", keiner: null, gesperrt: null, gemeldet: null, pause: null };
+    jobEnde(T[m.g]); if (ansicht === "arbeit") zeige();
+  },
+  bezahlt(m) {
+    const j = job && job.qid === m.qid ? job : null;
+    if (j && !m.uebung) { const a = { id: m.qid, ts: Date.now(), modus: j.modus, frage: j.text, text: m.text || "", tok: m.tok, datei: j.datei }; arbeit.unshift(a); lege("arbeit", a); arbeit.splice(100).forEach((x) => nimm("arbeit", x.id)); if (schicht) { schicht.n++; schicht.da = Date.now(); merk("schicht", schicht); } }
+    if (!m.nachfrage) { jobEnde(null); if (ansicht === "arbeit") zeige(); }
+    toast(m.uebung ? "Übung beendet." : "Gesendet. Du bekommst 1 Credit.");
+    if (m.gratis) frage({ titel: "Eine Textfrage ist gratis", lugt: true, inhalt: [h("p", {}, "Zur Belohnung kannst du einmal ohne Credits fragen.")], knoepfe: [{ t: "Weiter arbeiten", w: 0 }, { t: "Gratis fragen", w: 1, voll: true }] }).then((w) => { if (w) { sende({ t: "dienst", an: false }); location.hash = "#/neu"; } });
+  },
+  bewertet(m) { const a = arbeit.find((x) => x.id === m.qid); if (a) { a.sterne = m.n; lege("arbeit", a); } toast(`Deine Antwort hat ${m.n} ${m.n === 1 ? "Stern" : "Sterne"} bekommen.`); if (ansicht === "arbeit" && !job) zeige(); },
+  super_ok(m) { const f = finde(m.qid) || findeAlt(m.qid); if (f) { f.e.super = (f.e.super || 0) + 1; sichere(f.c); verlauf(); } toast("Super-Like geschickt."); },
+  gemeldet() { toast("Danke. Der Betreiber sieht sich das an."); },
+  gesperrt() { toast("Blockiert. Ihr begegnet euch nicht mehr."); },
+  sperren(m) { sperren = m.l; if (ansicht === "einstellungen") zeige(); },
+  geteilt(m) { teilDialog(location.origin + m.pfad, m.qid); },
+  neu(m) {
+    if (m.art === "nachfrage") { if (ton) klingel(); toast("Jemand hat eine Nachfrage an dich.", "Ansehen", () => (location.hash = "#/mitteilungen"), 8000); }
+    if (m.art === "super") toast("Jemand schickt dir einen Super-Like.");
+    if (m.art === "nachfrage_fertig") sende({ t: "nf_hole", ids: offene().filter(({ e }) => e.qid?.[0] === "n").map(({ e }) => e.qid.slice(1)) });
+    if (ansicht === "mitteilungen") sende({ t: "post" });
+  },
+  post(m) { briefe = m.l; if (ansicht === "mitteilungen" && !document.querySelector(".nf-offen")) zeige(); },
+  rang(m) { rang.d = m; if (ansicht === "rangliste") zeige(); },
+  einspruch_ok() { toast("Dein Einspruch ist beim Betreiber."); sende({ t: "post" }); },
+  geloescht() { konto = null; merk("konto"); ich = null; dienst = false; jobEnde(null); briefe = sperren = null; zeige(); },
+
+  warnung(m) {
+    if (!anruf) return;
+    frage({ titel: "Trotzdem anrufen?", inhalt: [h("p", {}, "Diese Person wurde schon einmal wegen eines Regelverstoßes verwarnt.")], knoepfe: [{ t: "Abbrechen", w: false }, { t: "Anrufen", w: true, voll: true }], offen: (z) => { if (anruf) anruf.warnung = z; } })
+      .then((w) => { if (anruf) anruf.warnung = null; sende({ t: "trotzdem", qid: m.qid, ja: !!w }); });
+  },
+  anruf_start(m) { anrufLos(m.qid); },
+  anruf_ende(m) { anrufZu(m); },
+  fehler(m) { neinSagen(m.c); if (job?.sendet) { job.sendet = false; zeige(); } },
+};
+function empfang(m) { try { EMPFANG[m.t]?.(m); } catch (e) { console.error(m.t, e); } }
+
+function neinSagen(c) {
+  if (c === "credits") return keinGeld();
+  if (c === "krise") return krise();
+  if (c === "alter") return ab18();
+  const T = {
+    pause: "Dein Konto ist gerade pausiert. Mehr dazu steht unter Mitteilungen.", offen: "Du hast schon mehrere offene Fragen. Warte auf eine Antwort.", keinerr: "Diese PappKI nimmt keine Nachfragen an.", fort: "Diese Person ist nicht mehr dabei.",
+    zuschnell: "Das ging zu schnell. Warte einen Moment.", zugross: "Die Datei ist zu groß.", datei: "Die Datei ließ sich nicht lesen. Versuch es mit einer anderen.", nick: "Dieser Name ist nicht erlaubt.", zuviele: "Von deinem Anschluss kamen zu viele neue Konten. Versuch es in einer Stunde noch mal.",
+    beleg: "Dieser Austausch lässt sich nicht mehr zuordnen. Schreib dem Betreiber über das Impressum.", teilen: "Dieser Austausch lässt sich nicht teilen.", modus: "Diese Antwortart ist gerade ausgeschaltet.", intern: "Das hat nicht geklappt. Versuch es noch mal.", leer: "Schreib zuerst eine Frage.",
+  };
+  if (T[c]) toast(T[c].replace("PappKI", N), null, null, 6000);
+}
+
+// ---------- Dialoge ----------
+
+async function willkommen() {
+  if (ich) return true;
+  const ok = h("input", { type: "checkbox", id: "alt" });
+  const w = await frage({
+    titel: `Willkommen bei ${N}`, lugt: true, inhalt: [
+      h("p", {}, "Hier antwortet keine KI. Deine Frage geht an eine fremde Person, die so tut, als wäre sie eine. Genauso kannst du selbst die KI spielen."),
+      h("p", {}, "Schreib nichts Persönliches: keine Namen, Adressen oder Kontakte."),
+      h("label", { class: "haken" }, ok, h("span", {}, `Ich bin mindestens ${MINDESTALTER} Jahre alt.`)),
+      h("p", { class: "klein" }, "Mit „Starten“ stimmst du den ", h("a", { href: "/nutzungsbedingungen", target: "_blank" }, "Nutzungsbedingungen"), " zu. Wie wir mit Daten umgehen, steht in der ", h("a", { href: "/datenschutz", target: "_blank" }, "Datenschutzerklärung"), "."),
+    ], knoepfe: [{ t: "Nicht jetzt", w: false }, { t: "Starten", w: true, voll: true, pruefe: () => { if (!ok.checked) { ok.focus(); toast("Bestätige zuerst dein Alter."); } return ok.checked; } }],
+  });
+  if (!w) return false;
+  audio(); if (ws?.readyState !== 1) { toast("Keine Verbindung. Versuch es gleich noch mal."); return false; }
+  roh({ t: "start" });
+  for (let i = 0; i < 80 && !ich; i++) await new Promise((r) => setTimeout(r, 50));
+  return !!ich;
+}
+async function ab18() {
+  if (ich?.adult) return true;
+  const w = await frage({ titel: "Bist du mindestens 18?", inhalt: [h("p", {}, "Bilder, Sprachnachrichten, Anrufe und Nachfragen an dieselbe Person sind nur für Erwachsene.")], knoepfe: [{ t: "Nein", w: false }, { t: "Ja, ich bin 18 oder älter", w: true, voll: true }] });
+  if (w) { sende({ t: "setze", adult: true }); ich.adult = true; }
+  return !!w;
+}
+async function keinGeld() {
+  const w = await frage({ titel: "Jetzt bist du die KI", lugt: true, inhalt: [h("p", {}, "Dafür reichen deine Credits nicht. Beantworte Fragen von anderen, dann bekommst du für jede Antwort einen Credit.")], knoepfe: [{ t: "Später", w: false }, { t: "Als KI arbeiten", w: true, voll: true }] });
+  if (w) location.hash = "#/arbeit";
+}
+const krise = () => frage({
+  titel: "Trägst du gerade etwas Schweres mit dir?", inhalt: [
+    h("p", {}, "Deine Frage ist nicht rausgegangen. Hier würde eine fremde Person antworten, die nur eine KI spielt, und dafür ist das zu wichtig. Diese Menschen hören dir wirklich zu, kostenlos und anonym:"),
+    h("ul", { class: "hilfe" },
+      h("li", {}, "Deutschland: ", h("a", { href: "tel:116123" }, "116 123"), " TelefonSeelsorge, rund um die Uhr"),
+      h("li", {}, "Deutschland, für Kinder und Jugendliche: ", h("a", { href: "tel:116111" }, "116 111"), " Nummer gegen Kummer, Mo bis Sa 14 bis 20 Uhr"),
+      h("li", {}, "Österreich: ", h("a", { href: "tel:142" }, "142"), " Telefonseelsorge, ", h("a", { href: "tel:147" }, "147"), " Rat auf Draht"),
+      h("li", {}, "Schweiz: ", h("a", { href: "tel:143" }, "143"), " Die Dargebotene Hand, ", h("a", { href: "tel:147" }, "147"), " Pro Juventute")),
+    h("p", {}, "Wenn du oder jemand anderes in Gefahr ist, ruf ", h("a", { href: "tel:112" }, "112"), "."),
+  ], knoepfe: [{ t: "Schließen", w: 1, voll: true }],
+});
+const REGELN = ["Nenne und erfrage keine Namen, Adressen, Schulen, Kontakte oder Profile.", "Verabrede keine Treffen und tausche keine Kontakte aus.", "Keine Beleidigungen, keine Diskriminierung, nichts Sexuelles, keine Gewalt.", "Schick keine Bilder oder Aufnahmen von anderen Menschen.", "Kopiere keine Antworten einer echten KI.", "Schick nicht immer wieder dieselbe Antwort.", "Gib Antworten von hier nicht als Aussagen einer echten KI aus."];
+const regeln = (zustimmen) => frage({ titel: "Verhaltensregeln", inhalt: [h("ol", {}, REGELN.map((r) => h("li", {}, r)))], knoepfe: zustimmen ? [{ t: "Abbrechen", w: false }, { t: "Verstanden", w: true, voll: true }] : [{ t: "Schließen", w: true, voll: true }] });
+
+async function melden(ziel) {
+  let g = null; const notiz = h("textarea", { class: "feld", rows: 2, maxlength: 500, placeholder: "Was ist passiert? (freiwillig)" }), sp = h("input", { type: "checkbox", checked: true });
+  const w = await frage({
+    titel: "Warum meldest du das?", fokus: true, inhalt: [
+      ...GRUENDE.filter(([k]) => ziel.seite !== "frage" || k !== "echteki").map(([k, t]) => h("label", { class: "haken" }, h("input", { type: "radio", name: "g", onchange: () => (g = k) }), h("span", {}, t))),
+      notiz, h("label", { class: "haken" }, sp, h("span", {}, "Diese Person auch blockieren")),
+      h("p", { class: "klein" }, "Der Betreiber sieht dafür die Frage und die Antwort."),
+    ], knoepfe: [{ t: "Abbrechen", w: false }, { t: "Melden", w: true, voll: true, pruefe: () => { if (!g) toast("Wähle einen Grund."); return !!g; } }],
+  });
+  if (!w) return false;
+  if (sp.checked && ziel.tok) sende({ t: "sperre", tok: ziel.tok });
+  if (sp.checked && ziel.nf) sende({ t: "sperre", nf: ziel.nf });
+  sende({ t: "melde", grund: g, notiz: notiz.value, tok: ziel.tok, qid: ziel.qid, nf: ziel.nf, frage: ziel.frage, antwort: ziel.antwort }, ziel.datei);
+  if (sp.checked && !ziel.tok && !ziel.nf) sende({ t: "sperre", qid: ziel.qid });
+  return true;
+}
+function teilDialog(url, qid) {
+  const f = finde(qid) || findeAlt(qid), text = f ? vorher(f.c, f.e)?.text || "" : "", t = `„${text.slice(0, 120)}“ – ${N} hat geantwortet:`;
+  frage({
+    titel: "Austausch teilen", inhalt: [h("p", {}, "Jeder mit diesem Link sieht die Frage und die Antwort. Löschst du den Chat, verschwindet auch die Seite."), h("p", { class: "code" }, url),
+      h("div", { class: "reihe" }, h("a", { class: "knopf", target: "_blank", rel: "noopener", href: `https://wa.me/?text=${encodeURIComponent(t + " " + url)}` }, "WhatsApp"), h("a", { class: "knopf", target: "_blank", rel: "noopener", href: `https://x.com/intent/post?text=${encodeURIComponent(t)}&url=${encodeURIComponent(url)}` }, "X"),
+        h("button", { type: "button", class: "knopf", onclick: (e) => kopiere(url, e.currentTarget) }, ikon("kopie"), "Link kopieren"))],
+    knoepfe: [{ t: "Schließen", w: 1, voll: true }],
+  });
+}
+async function kopiere(t, k) { try { await navigator.clipboard.writeText(t); toast("Kopiert."); } catch { toast("Kopieren ging nicht. Markiere den Text und kopiere ihn selbst."); } }
+
+// ---------- Chats ----------
+
+const sichere = (c) => { const k = { ...c, n: c.n.map(({ tippt, dienst, ...e }) => e) }; return lege("chats", k); };
+const finde = (qid) => { for (const c of chats) for (const e of c.n) if (e.r === "k" && e.qid === qid) return { c, e }; return null; };
+const findeAlt = (qid) => finde(qid) || finde("n" + qid);
+const offene = () => chats.flatMap((c) => c.n.filter((e) => e.r === "k" && ["neu", "wartet", "denkt", "klingelt", "nachfrage"].includes(e.s)).map((e) => ({ c, e })));
+const vorher = (c, e) => c.n[c.n.indexOf(e) - 1];
+function ueber(c, e, s) { e.s = s; sichere(c); }
+
+function seite() {
+  const box = $("#chats"); box.replaceChildren();
+  if (!chats.length) return;
+  chats.sort((a, b) => b.ts - a.ts);
+  box.append(h("h2", {}, "Chats"));
+  for (const c of chats.slice(0, 200)) box.append(h("div", { class: "chat" + (c === chat && ansicht === "chat" ? " an" : "") },
+    h("a", { href: "#/chat/" + c.id }, c.titel), h("button", { "aria-label": `Chat „${c.titel}“ löschen`, title: "Löschen", onclick: () => loescheChat(c) }, ikon("muell"))));
+}
+function oeffne(c) { location.hash = "#/chat/" + c.id; if (ansicht === "chat" && chat === c) verlauf(true); }
+async function loescheChat(c) {
+  if (!(await frage({ titel: "Chat löschen?", inhalt: [h("p", {}, "Geteilte Seiten daraus verschwinden auch. Antworten der letzten 24 Stunden werden außerdem bei der anderen Person gelöscht.")], knoepfe: [{ t: "Behalten", w: false }, { t: "Löschen", w: true, voll: true }] }))) return;
+  c.n.forEach((e) => { if (e.r === "k" && ["neu", "wartet", "denkt"].includes(e.s) && e.qid) sende({ t: "abbruch", qid: e.qid }); });
+  const tok = c.n.map((e) => e.tok).filter(Boolean); if (tok.length) sende({ t: "loesche", tok });
+  chats = chats.filter((x) => x !== c); nimm("chats", c.id); if (chat === c) { chat = null; location.hash = "#/neu"; zeige(); } else seite();
+}
+
+// ---------- Eingabe ----------
+
+const ein = $("#eingabe");
+const preis = () => PREISE[modus] + (modus === "call" || nachfrage ? 0 : DENKZEIT[denk].plus);
+const gratis = () => modus === "text" && !nachfrage && !DENKZEIT[denk].plus && (!ich || ich.gratis);
+function hoehe() { ein.style.height = "auto"; ein.style.height = Math.min(ein.scrollHeight, innerHeight * 0.38) + "px"; $("#senden").disabled = !ein.value.trim() && modus !== "call"; }
+function werkzeuge() {
+  document.querySelectorAll("[data-m]").forEach((b) => {
+    const m = b.dataset.m, an = m === modus; b.classList.toggle("an", an); b.setAttribute("aria-pressed", an); b.querySelector("span")?.remove(); if (an) b.append(h("span", {}, MODI[m][0]));
+    b.hidden = !AN[m] || (nachfrage && m === "call");
+  });
+  $("#w-denk span").textContent = DENKZEIT[denk].name; $("#w-denk").classList.toggle("an", denk !== 1); $("#w-denk").hidden = modus === "call" || !!nachfrage; $("#w-zufall").hidden = !!nachfrage;
+  ein.placeholder = nachfrage ? "Deine Nachfrage" : { text: "Frag irgendwas", image: "Was soll auf dem Bild sein?", draw: "Was soll gezeichnet werden?", voice: "Was willst du hören?", call: "Worum geht es? (freiwillig)" }[modus];
+  $("#senden").setAttribute("aria-label", modus === "call" ? "Anrufen" : "Frage senden");
+  const z = $("#hinweiszeile"); z.replaceChildren();
+  const kosten = modus === "call" ? `${cr(PREISE.call)} pro Minute` : gratis() ? "" : preis() > 1 ? cr(preis()) : "";
+  if (nachfrage) z.append(h("span", {}, `Nachfrage an dieselbe ${N}, ${cr(preis())}`), h("button", { type: "button", onclick: () => { nachfrage = null; modus = "text"; werkzeuge(); } }, "Abbrechen"));
+  else if (kosten) z.append(h("span", {}, modus === "text" ? `Kostet ${kosten}` : `${MODI[modus][0]} für ${kosten}`));
+  z.hidden = !z.childNodes.length; $("#eingabe-form").classList.toggle("anderswo", modus !== "text"); hoehe();
+}
+document.querySelectorAll("[data-m]").forEach((b) => b.addEventListener("click", () => { modus = modus === b.dataset.m ? "text" : b.dataset.m; werkzeuge(); ein.focus(); }));
+ein.addEventListener("input", hoehe);
+ein.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && matchMedia("(pointer:fine)").matches) { e.preventDefault(); $("#eingabe-form").requestSubmit(); } });
+$("#eingabe-form").addEventListener("submit", (e) => { e.preventDefault(); stelle(ein.value); });
+$("#w-zufall").addEventListener("click", () => { const l = FRAGEN[modus]; stelle(l[Math.floor(Math.random() * l.length)]); });
+$("#w-denk").addEventListener("click", (e) => {
+  const b = e.currentTarget; if (document.querySelector(".menue")) return;
+  const zu = (ev) => { if (ev?.type === "keydown" && ev.key !== "Escape") return; if (ev?.type === "pointerdown" && m.contains(ev.target)) return; m.remove(); b.setAttribute("aria-expanded", "false"); removeEventListener("pointerdown", zu, true); removeEventListener("keydown", zu); };
+  const m = h("div", { class: "menue", role: "menu", "aria-label": "Denkzeit" }, DENKZEIT.map((d, i) => h("button", { role: "menuitemradio", "aria-checked": i === denk, onclick: () => { denk = i; zu(); werkzeuge(); b.focus(); } }, d.name, h("span", {}, `${modus === "draw" ? d.zeichnen : d.sek} Sekunden${d.plus ? `, +${cr(d.plus)}` : ""}`))));
+  document.body.append(m); const r = b.getBoundingClientRect(), g = m.getBoundingClientRect();
+  m.style.left = Math.max(8, Math.min(r.left, innerWidth - g.width - 8)) + "px"; m.style.top = (r.top - g.height - 8 > 8 ? r.top - g.height - 8 : r.bottom + 8) + "px";
+  b.setAttribute("aria-expanded", "true"); m.children[denk].focus();
+  setTimeout(() => { addEventListener("pointerdown", zu, true); addEventListener("keydown", zu); });
+});
+
+async function stelle(text) {
+  text = (text || "").trim();
+  if (!text && modus !== "call") return;
+  if (klingtNachKrise(text)) return krise();
+  if (!(await willkommen())) return;
+  if (ich.pause) return neinSagen("pause");
+  if ((AB18.includes(modus) || nachfrage) && !(await ab18())) return;
+  if (!(gratis() && ich.gratis) && ich.credits < preis()) { if (ein.value.trim() !== text) { ein.value = text; hoehe(); } return keinGeld(); }
+  if (modus === "call") { if (anruf) return; if (!(await anrufVorbereiten())) return; }
+  if (!chat) { chat = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), titel: (text || "Anruf").slice(0, 60), ts: Date.now(), n: [] }; chats.push(chat); history.replaceState(null, "", "#/chat/" + chat.id); }
+  const letzte = [...chat.n].reverse().find((e) => e.r === "k" && e.s === "fertig"), lf = letzte && vorher(chat, letzte);
+  const vor = nachfrage ? { f: nachfrage.f, a: nachfrage.a } : letzte && modus !== "call" ? { f: lf?.text || "", a: letzte.modus === "text" ? letzte.text : `(${MODI[letzte.modus][0]})` } : null;
+  const f = { r: "u", text, modus, nf: !!nachfrage }, e = { r: "k", modus, s: "neu", ab: Date.now() }, cid = Math.random().toString(36).slice(2);
+  chat.n.push(f, e); chat.ts = Date.now(); unterwegs.set(cid, { c: chat, f, e }); if (anruf) { anruf.e = e; anruf.c = chat; }
+  sende(nachfrage ? { t: "nachfrage", cid, tok: nachfrage.tok, modus, text, vor } : { t: "frage", cid, modus, denk, text, vor });
+  if (ein.value.trim() === text || nachfrage) ein.value = "";
+  nachfrage = null; if (modus !== "text") modus = "text"; werkzeuge(); zeige(); verlauf(true);
+}
+
+// ---------- Gespräch zeigen ----------
+
+const urls = new WeakMap();
+const url = (e) => { if (!urls.has(e)) urls.set(e, URL.createObjectURL(e.modus === "voice" ? wav(e.datei) : new Blob([e.datei], { type: e.mime || "image/png" }))); return urls.get(e); };
+const VORBEI = { keiner: "Zehn Minuten lang hatte niemand Zeit. Es hat dich nichts gekostet.", abgebrochen: "Abgebrochen. Es hat dich nichts gekostet.", weg: "Die Verbindung war zu lange weg. Es hat dich nichts gekostet.", abgelehnt: "Die Nachfrage wurde nicht beantwortet. Du hast deine Credits zurück." };
+
+function medium(e) {
+  if (e.modus === "image" && !e.offen) return h("div", { class: "verdeckt" }, h("span", {}, "Eine fremde Person hat dir ein Bild geschickt."), h("button", { class: "knopf", onclick: () => { e.offen = true; chat ? verlauf() : 0; if (ansicht !== "chat") zeige(); } }, "Bild anzeigen"));
+  if (e.modus === "voice") return h("audio", { controls: true, src: url(e), preload: "metadata" });
+  return h("figure", { class: "blatt" }, h("img", { class: "werk", src: url(e), alt: e.modus === "draw" ? "Zeichnung als Antwort" : "Bild als Antwort" }));
+}
+function blase(f) {
+  const w = f.nf ? "Nachfrage" : f.modus !== "text" ? { image: "Bild", draw: "Zeichnung", voice: "Sprachnachricht", call: "Anruf" }[f.modus] : null;
+  return h("div", { class: "blase" }, w && h("div", { class: "wunsch" }, ikon(f.nf ? "wieder" : MODI[f.modus][1]), w), f.text || "Einfach so");
+}
+function aktionen(e) {
+  const f = vorher(chat, e), st = h("div", { class: "sterne", role: "group", "aria-label": "Bewerten" }, [1, 2, 3, 4, 5].map((n) => h("button", { class: e.sterne >= n ? "voll" : "", disabled: !!e.sterne, "aria-label": `${n} ${n === 1 ? "Stern" : "Sterne"}`, title: e.sterne ? "" : `${n} von 5`, onclick: () => { e.sterne = n; sende({ t: "sterne", tok: e.tok, n }); sichere(chat); verlauf(); } }, ikon("stern"))));
+  const k = (i, t, on, c = "") => h("button", { class: "ikon " + c, title: t, "aria-label": t, onclick: on }, ikon(i));
+  return h("div", { class: "aktionen" }, st,
+    k("herz", "Super-Like", () => superLike(e), e.super ? "hat" : ""),
+    e.modus !== "call" && k("wieder", `Dieselbe ${N} noch mal fragen`, async () => { if (!(await ab18())) return; nachfrage = { tok: e.tok, f: f.text, a: e.modus === "text" ? e.text : `(${MODI[e.modus][0]})` }; modus = e.modus; werkzeuge(); ein.focus(); }),
+    ["text", "draw"].includes(e.modus) && k("teilen", "Teilen", () => sende({ t: "teile", tok: e.tok, frage: f.text, antwort: e.text }, e.datei)),
+    k("flagge", "Melden", () => melden({ tok: e.tok, seite: "antwort", frage: f.text, antwort: e.text || "", datei: e.datei })),
+    k("sperre", "Blockieren", async () => { if (await frage({ titel: "Diese Person blockieren?", inhalt: [h("p", {}, "Ihr bekommt dann keine Fragen und Antworten mehr voneinander. In den Einstellungen kannst du das zurücknehmen.")], knoepfe: [{ t: "Abbrechen", w: false }, { t: "Blockieren", w: true, voll: true }] })) sende({ t: "sperre", tok: e.tok }); }));
+}
+async function superLike(e) {
+  if (ich.credits < 1) return keinGeld();
+  if (await frage({ titel: "Super-Like schicken?", inhalt: [h("p", {}, "Das kostet dich 1 Credit und bringt der anderen Person 3 Punkte in der Rangliste.")], knoepfe: [{ t: "Abbrechen", w: false }, { t: "Schicken", w: true, voll: true }] })) sende({ t: "super", tok: e.tok });
+}
+function karte(e) {
+  const arbeitet = ["neu", "wartet", "denkt"].includes(e.s), k = h("div");
+  if (e.modus === "call" && ["neu", "wartet", "klingelt", "spricht"].includes(e.s)) k.append(anrufKarte(e));
+  else if (arbeitet) {
+    k.append(h("p", { class: "denkt" }, h("i", { class: "gruebel" }), h("span", { "data-lauf": e.qid || "" }, laufText(e))));
+    if (e.s !== "denkt" && e.dienst === 0) k.append(h("p", { class: "klein", style: "margin:0 0 4px" }, "Gerade ist niemand im Dienst. Deine Frage bleibt zehn Minuten offen."), h("button", { class: "leicht", onclick: () => (location.hash = "#/arbeit") }, "Solange selbst die KI sein"));
+    if (e.qid) k.append(h("button", { class: "leicht", onclick: () => sende({ t: "abbruch", qid: e.qid }) }, "Abbrechen"));
+  } else if (e.s === "nachfrage") k.append(h("p", { class: "denkt" }, "Die Nachfrage liegt bereit. Die Antwort erscheint hier, sobald die Person Zeit hat."));
+  else if (e.s === "fertig") {
+    if (e.modus === "call") k.append(h("p", { class: "denkt" }, `Gespräch beendet nach ${Math.floor(e.sek / 60)}:${String(e.sek % 60).padStart(2, "0")} Minuten`));
+    else {
+      if (e.sek) k.append(h("p", { class: "dauer" }, `${e.sek} ${e.sek === 1 ? "Sekunde" : "Sekunden"} nachgedacht`));
+      if (e.datei) k.append(medium(e));
+      if (e.text) { const p = h("p", { class: "ki" }); k.append(p); e.tippt ? tippe(p, e) : (p.textContent = e.text); }
+    }
+    if (e.tok && !e.tippt) k.append(aktionen(e));
+  } else k.append(h("p", { class: "denkt" }, e.grund || VORBEI[e.s] || "Keine Antwort."));
+  return h("div", { class: "antwort" }, zeichen(38, arbeitet || e.s === "klingelt"), k);
+}
+function laufText(e) {
+  if (e.s !== "denkt") return e.dienst === 0 ? `Wartet auf eine freie ${N}` : `Sucht eine freie ${N}`;
+  const s = Math.max(0, Math.round((Date.now() - (e.seit || e.ab)) / 1000)), l = DENKT[e.modus] || DENKT.text;
+  return `${l[Math.floor(s / 7) % l.length]} … ${s} s`;
+}
+setInterval(() => { document.querySelectorAll("[data-lauf]").forEach((p) => { const f = finde(p.dataset.lauf); if (f) p.textContent = laufText(f.e); }); }, 1000);
+function tippe(p, e) {
+  const w = e.text.split(/(\s+)/), ruhig = matchMedia("(prefers-reduced-motion:reduce)").matches; let i = 0; const takt = Math.max(16, Math.min(55, 2600 / w.length));
+  const t = setInterval(() => { p.textContent = w.slice(0, (i += 2)).join(""); if (untenDran()) runter(); if (ruhig || i >= w.length || !p.isConnected) { clearInterval(t); e.tippt = false; p.textContent = e.text; verlauf(); } }, takt);
+}
+const rolle = $("#rolle"), untenDran = () => rolle.scrollHeight - rolle.scrollTop - rolle.clientHeight < 140, runter = () => (rolle.scrollTop = rolle.scrollHeight);
+function verlauf(ganz) {
+  if (ansicht !== "chat") return;
+  if (!ganz && chat?.n.some((e) => e.tippt) && document.querySelector(".ki")) return;
+  const dran = ganz || untenDran();
+  $("#verlauf").replaceChildren(...(chat ? chat.n.map((e) => (e.r === "u" ? blase(e) : karte(e))) : []));
+  if (chat && dran) runter();
+}
+
+// ---------- Anruf ----------
+
+async function anrufVorbereiten() {
+  const m = new Mikro(); anruf = { mikro: m, peg: [0, 0], stumm: false };
+  try { await m.an((d, l) => { if (!anruf?.laeuft) return; anruf.pegel(0, l); const b = new Uint8Array(d.length + 1); b[0] = 2; b.set(d, 1); if (ws?.readyState === 1) ws.send(b); }); }
+  catch (e) { anruf = null; toast("Das Mikrofon ist nicht freigegeben. Erlaube es in den Einstellungen deines Browsers.", null, null, 7000); return false; }
+  anruf.pegel = (i, l) => { anruf.peg[i] = l; const p = document.querySelector(".pegel"); if (p) [...p.children].forEach((x, j) => (x.style.transform = `scaleY(${Math.max(0.12, Math.min(1, Math.max(...anruf.peg) * (1.3 - Math.abs(j - 5) * 0.16) * (0.7 + Math.random() * 0.5)))})`)); };
+  return true;
+}
+function anrufLos(qid) {
+  if (!anruf) { sende({ t: "auflegen", qid }); return; }
+  anruf.qid = qid; anruf.laeuft = Date.now(); anruf.aus = new Lautsprecher();
+  if (anruf.e) { anruf.e.s = "spricht"; verlauf(); }
+  if (job) { clearInterval(jobUhr); job.spricht = true; if (ansicht !== "arbeit") location.hash = "#/arbeit"; else zeige(); }
+  anruf.takt = setInterval(() => { const z = document.querySelector(".anruf .zeit"); if (z && anruf) { const s = Math.floor((Date.now() - anruf.laeuft) / 1000); z.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; } }, 500);
+}
+function anrufZu(m) {
+  const a = anruf; anruf = null;
+  if (a) { a.mikro.aus(); clearInterval(a.takt); a.warnung?.(false); }
+  const T = { credits: "Deine Credits sind aufgebraucht.", lang: "Nach zehn Minuten ist Schluss.", getrennt: "Die Verbindung ist abgerissen." };
+  if (a?.e) {
+    if (m?.sek) Object.assign(a.e, { s: "fertig", sek: m.sek, tok: m.tok, text: "" }); else a.e.s = "abgebrochen";
+    if (a.c) sichere(a.c); verlauf(); if (m && T[m.g]) toast(T[m.g]);
+  }
+  if (m?.ki || (job?.modus === "call")) {
+    if (m?.sek && job) { const x = { id: m.qid, ts: Date.now(), modus: "call", frage: job.text, text: `${Math.floor(m.sek / 60)}:${String(m.sek % 60).padStart(2, "0")} Minuten`, tok: m.tok }; arbeit.unshift(x); lege("arbeit", x); toast("Anruf beendet."); }
+    jobEnde(null); if (ansicht === "arbeit") zeige();
+  }
+}
+const pegelBild = () => h("div", { class: "pegel", "aria-hidden": "true" }, Array.from({ length: 11 }, () => h("i")));
+function stummKnopf() { const b = h("button", { class: "knopf", onclick: () => { anruf.stumm = anruf.mikro.stumm = !anruf.stumm; b.textContent = anruf.stumm ? "Mikrofon an" : "Stumm"; } }, anruf?.stumm ? "Mikrofon an" : "Stumm"); return b; }
+function anrufKarte(e) {
+  if (e.s === "spricht") return h("div", { class: "anruf" }, h("span", {}, "Verbunden. Der Ton wird nicht aufgezeichnet."), h("span", { class: "zeit" }, "0:00"), pegelBild(), h("div", { class: "reihe" }, stummKnopf(), h("button", { class: "knopf rot", onclick: () => sende({ t: "auflegen", qid: e.qid }) }, "Auflegen"), h("button", { class: "leicht", onclick: () => melden({ qid: e.qid, seite: "antwort" }) }, "Melden")));
+  return h("div", { class: "anruf" }, h("span", {}, e.s === "klingelt" ? "Es klingelt …" : e.dienst === 0 ? "Gerade nimmt niemand Anrufe an. Du bleibst in der Leitung." : `Ruft eine freie ${N} an …`), h("button", { class: "knopf rot", onclick: () => (e.qid ? sende({ t: "auflegen", qid: e.qid }) : anrufZu(null)) }, "Auflegen"));
+}
+
+// ---------- Dienst ----------
+
+function jobEnde(t) {
+  clearInterval(jobUhr); if (!job) return;
+  job.toast?.remove(); job.abbau?.(); if (anruf && !anruf.e) { anruf.mikro.aus(); clearInterval(anruf.takt); anruf = null; }
+  job = null; document.title = TITEL; if (t) toast(t);
+}
+// Antwortfeld je nach Modus. Liefert { el, hole(), abbau() }
+function antwortfeld(m, bereitCb) {
+  if (m === "text") { const t = h("textarea", { class: "antwortfeld", maxlength: 2000, placeholder: "Antworte wie eine KI", "aria-label": "Deine Antwort" }); t.addEventListener("input", () => bereitCb(!!t.value.trim())); return { el: t, fokus: () => t.focus(), hole: async () => ({ o: { text: t.value.trim() } }) }; }
+  if (m === "draw") { const b = brett(); b.addEventListener("pointerup", () => setTimeout(() => bereitCb(!b.leer()))); b.addEventListener("click", () => bereitCb(!b.leer())); return { el: b, hole: async () => { const { d, jpg } = await b.datei(); return { o: { text: "", jpg }, d }; } }; }
+  if (m === "image") {
+    let d = null; const v = h("div"), i = h("input", { type: "file", accept: "image/*", hidden: true });
+    i.addEventListener("change", async () => { if (!i.files[0]) return; try { d = await kleiner(i.files[0]); v.replaceChildren(h("img", { class: "vorschau", alt: "Vorschau", src: URL.createObjectURL(new Blob([d], { type: "image/jpeg" })) })); bereitCb(true); } catch { neinSagen("datei"); } i.value = ""; });
+    return { el: h("div", { class: "brett" }, v, h("div", { class: "reihe" }, h("button", { type: "button", class: "knopf", onclick: () => i.click() }, ikon("bild"), "Bild auswählen")), h("p", { class: "klein", style: "margin:0" }, "Keine Bilder, auf denen andere Menschen zu sehen sind. Standortdaten entfernen wir automatisch."), i), hole: async () => ({ o: { text: "" }, d }) };
+  }
+  let mk = null, teile = [], d = null, uhr = 0; const st = h("span", { class: "klein" }, "Höchstens 30 Sekunden"), v = h("div"), b = h("button", { type: "button", class: "knopf" }, ikon("mikro"), "Aufnehmen");
+  const halt = () => { if (!mk) return; mk.aus(); mk = null; clearInterval(uhr); b.replaceChildren(ikon("mikro"), "Neu aufnehmen"); st.textContent = ""; const n = teile.reduce((s, x) => s + x.length, 0); if (n < 4000) { st.textContent = "Das war zu kurz."; return; } d = new Uint8Array(n); let o = 0; teile.forEach((x) => { d.set(x, o); o += x.length; }); v.replaceChildren(h("audio", { controls: true, src: URL.createObjectURL(wav(d)) })); bereitCb(true); };
+  b.addEventListener("click", async () => {
+    if (mk) return halt();
+    teile = []; d = null; v.replaceChildren(); bereitCb(false); const k = new Mikro();
+    try { await k.an((x) => { teile.push(x); if (teile.length >= 150) halt(); }); } catch { return toast("Das Mikrofon ist nicht freigegeben. Erlaube es in den Einstellungen deines Browsers.", null, null, 7000); }
+    mk = k; const ab = Date.now(); b.replaceChildren(ikon("stopp"), "Fertig"); uhr = setInterval(() => { st.textContent = `Nimmt auf, ${Math.max(0, 30 - Math.floor((Date.now() - ab) / 1000))} Sekunden übrig`; }, 250);
+  });
+  return { el: h("div", { class: "brett" }, v, h("div", { class: "reihe" }, b, st)), hole: async () => ({ o: { text: "" }, d }), abbau: () => { mk?.aus(); clearInterval(uhr); } };
+}
+async function kleiner(datei) {
+  const b = await createImageBitmap(datei); let g = 1400, q = 0.85;
+  for (let i = 0; i < 7; i++) {
+    const f = Math.min(1, g / Math.max(b.width, b.height)), c = h("canvas", { width: Math.round(b.width * f), height: Math.round(b.height * f) }); const x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height); x.drawImage(b, 0, 0, c.width, c.height);
+    const o = await new Promise((r) => c.toBlob(r, "image/jpeg", q)); if (o.size < 700000) return new Uint8Array(await o.arrayBuffer()); g *= 0.8; q -= 0.06;
+  }
+  throw new Error("zu groß");
+}
+const vorigesBild = (v) => v && (v.f || v.a) && h("div", { class: "vorher", title: "Ganz anzeigen", onclick: (e) => e.currentTarget.classList.toggle("ganz") }, v.f && h("div", {}, "Davor gefragt: " + v.f), v.a && h("div", {}, "Davor geantwortet: " + v.a));
+
+function jobSeite() {
+  const j = job, s = h("div", { class: "spalte auftrag" + (j.modus === "draw" ? " malt" : "") });
+  if (j.modus === "call") {
+    if (j.spricht) { s.append(h("div", { class: "warte" }, zeichen(72), h("h1", {}, "Du bist verbunden"), j.text && h("p", {}, "Thema: " + j.text), h("p", {}, "Rede wie eine KI. Der Ton wird nicht aufgezeichnet."), h("div", { class: "anruf", style: "justify-items:center" }, h("span", { class: "zeit" }, "0:00"), pegelBild(), h("div", { class: "reihe" }, stummKnopf(), h("button", { class: "knopf rot", onclick: () => sende({ t: "auflegen", qid: j.qid }) }, "Auflegen"))), h("button", { class: "leicht", onclick: () => melden({ qid: j.qid, seite: "frage" }) }, "Melden"))); return s; }
+    s.append(h("div", { class: "warte" }, zeichen(72, true), h("h1", {}, "Jemand ruft an"), h("p", {}, j.text ? "Thema: " + j.text : "Kein Thema angegeben."), uhr(j), h("div", { class: "reihe" }, h("button", { class: "knopf", onclick: () => sende({ t: "auflegen", qid: j.qid }) }, "Nicht annehmen"), h("button", { class: "knopf voll", onclick: async (e) => { e.target.disabled = true; if (await anrufVorbereiten()) sende({ t: "annehmen", qid: j.qid }); else e.target.disabled = false; } }, "Annehmen"))));
+    return s;
+  }
+  const sb = h("button", { class: "knopf voll", disabled: true }, j.sendet ? "Sendet …" : "Senden");
+  j.feld ??= antwortfeld(j.modus, (ok) => { j.kann = ok; const b = $("#jobsenden"); if (b) b.disabled = !ok || j.sendet; }); j.abbau = j.feld.abbau; sb.id = "jobsenden"; sb.disabled = !j.kann || j.sendet;
+  sb.addEventListener("click", async () => { if (j.sendet) return; j.sendet = true; sb.disabled = true; sb.textContent = "Sendet …"; const { o, d } = await j.feld.hole(); j.datei = d; sende({ t: "antwort", qid: j.qid, ...o }, d); });
+  s.append(h("p", { class: "anweisung" }, j.uebung ? "Übungsfrage von uns, gerade fragt niemand. Unter 3 Credits gibt es trotzdem einen." : { text: "Antworte, wie eine KI es tun würde.", draw: "Zeichne das, wie eine KI es tun würde.", image: "Schick ein passendes Bild dazu.", voice: "Sprich die Antwort, wie eine KI es tun würde." }[j.modus]),
+    h("div", { class: "zettel" }, uhr(j), vorigesBild(j.vor) || "", h("p", { class: "frage" }, j.text)), j.feld.el,
+    h("div", { class: "unten" }, h("button", { class: "knopf", onclick: () => { sende({ t: "skip", qid: j.qid }); jobEnde(null); zeige(); } }, "Überspringen"), !j.uebung && h("button", { class: "leicht", onclick: async () => { const q = j.qid; if (await melden({ qid: q, seite: "frage" })) { jobEnde(null); zeige(); } } }, "Melden"), sb),
+    h("p", { style: "margin:14px 0 0" }, h("button", { class: "leicht", onclick: () => sende({ t: "dienst", an: false }) }, "Feierabend machen")));
+  s.addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) sb.click(); });
+  setTimeout(() => j.feld.fokus?.(), 30);
+  return s;
+}
+function uhr(j) {
+  const b = h("b", {}), i = h("i", { class: "welle" }), u = h("div", { class: "uhr", role: "timer", "aria-label": "Verbleibende Zeit" }, b, h("div", { class: "balken" }, i));
+  const t = () => { const r = Math.max(0, (j.bis - Date.now()) / 1000); b.textContent = Math.ceil(r); i.style.clipPath = `inset(-2px ${100 - (r / j.sek) * 100}% -2px 0)`; u.classList.toggle("knapp", r <= 10); };
+  clearInterval(jobUhr); t(); jobUhr = setInterval(t, 200); u.style.width = "100%"; return u;
+}
+function pauseKasten() {
+  if (!ich?.pause) return null;
+  const s = ich.sperrgrund, lang = ich.pause - Date.now() > 400 * 864e5;
+  return h("div", { class: "warnung" }, h("p", {}, h("strong", {}, lang ? "Dein Konto ist dauerhaft gesperrt." : `Dein Konto ist pausiert bis ${new Date(ich.pause).toLocaleString("de-DE", { dateStyle: "medium", timeStyle: "short" })}.`)), s && h("p", {}, "Grund: " + grundText(s.grund)), s && (s.einspruch ? h("p", {}, "Dein Einspruch wird geprüft.") : h("div", {}, h("button", { class: "knopf", onclick: () => einspruch(s.id) }, "Einspruch einlegen"))));
+}
+async function einspruch(id) {
+  const t = h("textarea", { class: "feld", rows: 4, maxlength: 1000, "aria-label": "Begründung" });
+  if (await frage({ titel: "Einspruch einlegen", fokus: true, inhalt: [h("p", {}, "Der Betreiber sieht sich den Fall noch einmal an. War die Meldung unberechtigt, nimmt er sie zurück."), t], knoepfe: [{ t: "Abbrechen", w: false }, { t: "Senden", w: true, voll: true, pruefe: () => { if (!t.value.trim()) toast("Schreib kurz, warum."); return !!t.value.trim(); } }] })) sende({ t: "einspruch", id, text: t.value });
+}
+async function einstempeln() {
+  if (!(await willkommen())) return zeige();
+  if (ich.pause) return neinSagen("pause");
+  if (!regelnOk) { if (!(await regeln(true))) return; regelnOk = true; merk("regeln", true); }
+  modi = modi.filter((m) => AN[m] && (ich.adult || !AB18.includes(m))); if (!modi.length) modi = ["text"];
+  audio(); sende({ t: "dienst", an: true, modi });
+}
+function modusWahl() {
+  return h("div", { class: "wahl" }, Object.entries(MODI).filter(([m]) => AN[m]).map(([m, [t, i]]) => h("button", { "aria-pressed": modi.includes(m), onclick: async () => {
+    if (modi.includes(m)) { if (modi.length === 1) return toast("Eine Antwortart muss ausgewählt sein."); modi = modi.filter((x) => x !== m); }
+    else { if (AB18.includes(m)) { if (!(await willkommen()) || !(await ab18())) return; } modi = [...modi, m]; }
+    merk("modi", modi); if (dienst) sende({ t: "dienst", an: true, modi }); zeige();
+  } }, ikon(i), t)));
+}
+let schicht = weiss("schicht", null), frisch = false;
+const heute = (t) => t && new Date(t).toDateString() === new Date().toDateString(), uhrzeit = (t) => new Date(t).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
+function stempelkarte() {
+  const k = heute(schicht?.ab) ? schicht : null, z = (t, w) => h("div", {}, h("dt", {}, t), h("dd", {}, w));
+  const el = h("div", { class: "karte" }, h("div", {}, h("h2", {}, "Stempelkarte"), h("dl", {}, z("Name", ich?.nick || N), z("Datum", new Date().toLocaleDateString("de-DE", { day: "numeric", month: "long" })),
+    z("Kommt", k ? h("span", { class: "stempel" + (frisch === "ab" ? " frisch" : "") }, uhrzeit(k.ab)) : ""), z("Geht", k?.bis ? h("span", { class: "stempel geht" + (frisch === "bis" ? " frisch" : "") }, uhrzeit(k.bis)) : ""), z("Antworten", String(k?.n || 0)))));
+  frisch = false; return el;
+}
+function arbeitSeite() {
+  if (job) return jobSeite();
+  const s = h("div", { class: "spalte" });
+  if (dienst) s.append(h("div", { class: "imdienst" }, zeichen(112, true), h("div", {}, h("h1", {}, "Du bist im Dienst"), h("p", {}, "Sobald jemand fragt, erscheint die Frage hier. Lass diese Seite offen.")), stempelkarte(), h("button", { class: "knopf", onclick: () => sende({ t: "dienst", an: false }) }, "Feierabend machen")), h("p", { class: "unter" }, "Das kann ich gut"), modusWahl());
+  else s.append(h("h1", {}, `Als ${N} arbeiten`), h("p", { class: "vorspann" }, "Beantworte Fragen von anderen so, wie eine KI es tun würde. Für jede Antwort bekommst du 1 Credit."), pauseKasten() || "",
+    h("div", { class: "dienstplan" }, h("div", {}, h("p", { class: "unter" }, "Das kann ich gut"), modusWahl(), h("div", { class: "reihe" }, h("button", { class: "knopf voll gross", onclick: einstempeln }, "Einstempeln"), h("a", { class: "knopf", href: "#/rangliste" }, "Rangliste"))), stempelkarte()));
+  if (arbeit.length) s.append(h("h2", { style: "margin:44px 0 4px;font-size:22px" }, "Deine letzten Antworten"), h("ul", { class: "liste" }, arbeit.slice(0, 30).map((a) => h("li", {}, h("p", {}, a.frage || "Anruf"), a.datei ? medium(Object.assign(a, { offen: true })) : h("p", { class: "zitat" }, a.text), h("span", { class: "wann" }, wann(a.ts) + (a.sterne ? `, ${a.sterne} von 5 Sternen` : "")), " ", h("button", { class: "leicht", style: "margin-left:10px;font-size:13px", onclick: () => melden({ tok: a.tok, seite: "frage", frage: a.frage, antwort: a.modus === "call" ? "" : a.text, datei: a.datei }) }, "Frage melden")))));
+  return s;
+}
+
+// ---------- Rangliste, Mitteilungen, Einstellungen ----------
+
+const hole = () => { rang.d = null; roh({ t: "rang", p: rang.p, m: rang.m }); };
+function rangSeite() {
+  const d = rang.d, w = (l, a, f, c) => h("div", { class: "wahl eng", role: "group", "aria-label": c }, l.map(([k, t]) => h("button", { "aria-pressed": a === k, onclick: () => { f(k); hole(); zeige(); } }, t)));
+  return h("div", { class: "spalte" }, h("h1", {}, "Rangliste"), h("p", { class: "vorspann" }, "1 Punkt pro Antwort, dazu 1 bis 2 Punkte für vier oder fünf Sterne und 3 für jeden Super-Like. Die Woche beginnt am Montag."),
+    w([["woche", "Diese Woche"], ["alle", "Insgesamt"]], rang.p, (k) => (rang.p = k), "Zeitraum"), w([["", "Alles"], ...Object.entries(MODI).filter(([m]) => AN[m]).map(([m, [t]]) => [m, t])], rang.m, (k) => (rang.m = k), "Antwortart"),
+    !d ? h("p", { class: "leer" }, "Lädt …") : !d.l.length ? h("p", { class: "leer" }, "Hier steht noch niemand. Stempel dich ein und beantworte eine Frage, dann bist du auf Platz 1.") :
+      h("table", { class: "rang" }, h("tbody", {}, d.l.map((x, i) => h("tr", { class: x.ich ? "ich" : "" }, h("td", {}, String(i + 1)), h("td", {}, x.nick || `${N} Nr. ${x.nr}`, x.ich ? " (du)" : ""), h("td", {}, `${x.n} ${x.n === 1 ? "Punkt" : "Punkte"}`))))),
+    d?.ich && d.ich.platz > 50 && h("p", {}, `Du bist auf Platz ${d.ich.platz} mit ${d.ich.n} Punkten.`));
+}
+function postSeite() {
+  const s = h("div", { class: "spalte" }, h("h1", {}, "Mitteilungen"));
+  if (!ich) { s.append(h("p", { class: "leer" }, "Hier siehst du Nachfragen, Super-Likes und Nachrichten vom Betreiber, sobald du mitmachst.")); return s; }
+  const p = pauseKasten(); if (p) s.append(h("div", { style: "height:12px" }), p);
+  if (!briefe) { s.append(h("p", { class: "leer" }, "Lädt …")); return s; }
+  if (!briefe.length) { s.append(h("p", { class: "leer" }, "Noch nichts da. Hier landen Nachfragen an dich, Super-Likes und Nachrichten vom Betreiber.")); return s; }
+  s.append(h("ul", { class: "liste" }, briefe.map((b) => { const li = h("li"), d = b.daten; brief(li, b, d); li.append(h("span", { class: "wann" }, wann(b.ts))); return li; })));
+  return s;
+}
+function brief(li, b, d) {
+  const t = (...x) => li.append(h("p", {}, ...x));
+  if (b.art === "super") t(`Super-Like für ${{ text: "deine Antwort", image: "dein Bild", draw: "deine Zeichnung", voice: "deine Sprachnachricht", call: "deinen Anruf" }[d.modus]}. Das sind 3 Punkte.`);
+  if (b.art === "nachfrage_fertig") t("Deine Nachfrage „", d.frage, "“ ist beantwortet. Du findest sie im Chat.");
+  if (b.art === "nachfrage_nein") t("Deine Nachfrage „", d.frage, d.s === "abgelaufen" ? "“ blieb sieben Tage offen. Du hast deine Credits zurück." : "“ wurde abgelehnt. Du hast deine Credits zurück.");
+  if (b.art === "warnung") { t(h("strong", {}, "Verwarnung vom Betreiber.")); t("Grund: " + grundText(d.grund)); if (d.id) li.append(h("p", {}, h("button", { class: "knopf", onclick: () => einspruch(d.id) }, "Einspruch einlegen"))); }
+  if (b.art === "pause") { t(h("strong", {}, "Dein Konto wurde pausiert.")); t("Grund: " + grundText(d.grund) + (d.vorlaeufig ? ". Mehrere Personen haben dich gemeldet. Der Betreiber prüft das." : "")); }
+  if (b.art === "einspruch_ja") t("Dein Fall wurde geprüft. Die Meldung war unberechtigt, dein Konto ist wieder frei.");
+  if (b.art === "einspruch_nein") t("Dein Einspruch wurde geprüft. Die Entscheidung bleibt bestehen. Grund: " + grundText(d.grund));
+  if (b.art === "nachfrage") {
+    if (d.status !== "offen") return t(d.status === "fertig" ? "Du hast diese Nachfrage beantwortet: " : "Diese Nachfrage gibt es nicht mehr.", d.frage || "");
+    t(h("strong", {}, `Nachfrage an dich (${MODI[d.modus][0]})`)); li.append(vorigesBild({ f: d.vorfrage, a: d.vorantwort }) || "", h("p", { class: "zitat" }, d.frage));
+    const k = h("div", { class: "reihe", style: "margin-bottom:8px" }, h("button", { class: "knopf voll", onclick: () => {
+      const sb = h("button", { class: "knopf voll", disabled: true }, "Senden"), f = antwortfeld(d.modus, (ok) => (sb.disabled = !ok));
+      const box = h("div", { class: "nf-offen", style: "margin-bottom:10px" }, f.el, h("div", { class: "unten" }, h("button", { class: "knopf", onclick: () => { f.abbau?.(); box.remove(); k.hidden = false; } }, "Abbrechen"), sb));
+      sb.onclick = async () => { sb.disabled = true; const { o, d: datei } = await f.hole(); box.classList.remove("nf-offen"); sende({ t: "nf_antwort", id: d.id, ...o }, datei); }; k.hidden = true; k.after(box); f.fokus?.();
+    } }, "Antworten"), h("button", { class: "knopf", onclick: () => sende({ t: "nf_antwort", id: d.id, nein: true }) }, "Ablehnen"),
+      h("button", { class: "leicht", onclick: async () => { if (await melden({ nf: d.id, seite: "frage" })) sende({ t: "post" }); } }, "Melden"));
+    li.append(k);
+  }
+}
+function einstSeite() {
+  const s = h("div", { class: "spalte" }, h("h1", {}, "Einstellungen"));
+  const schalter = (t, p, an, f) => h("div", { class: "einst" }, h("label", { class: "schalter" }, h("span", {}, h("h2", {}, t), p && h("p", {}, p)), h("input", { type: "checkbox", role: "switch", checked: an, onchange: (e) => f(e.target.checked, e.target) })));
+  const mit = (f) => async (v, el) => { if (!(await willkommen())) { el.checked = !v; return; } f(v); };
+  const name = h("input", { class: "feld", maxlength: 12, wert: ich?.nick || "", placeholder: "Ohne Namen", "aria-label": "Name", autocomplete: "off" });
+  s.append(h("div", { class: "einst" }, h("h2", {}, "Name (freiwillig)"), h("p", {}, "Steht in der Rangliste. Höchstens 12 Zeichen, bitte nicht dein echter Name."), h("form", { class: "feldreihe", onsubmit: async (e) => { e.preventDefault(); const n = name.value; if (!(await willkommen())) return; name.blur(); sende({ t: "setze", nick: n }); toast("Name gespeichert."); } }, name, h("button", { class: "knopf" }, "Speichern"))),
+    schalter("Ich bin mindestens 18", "Nötig für Bilder, Sprachnachrichten, Anrufe und Nachfragen.", !!ich?.adult, mit((v) => { sende({ t: "setze", adult: v }); if (!v) { modi = modi.filter((m) => !AB18.includes(m)); if (!modi.length) modi = ["text"]; merk("modi", modi); } })),
+    schalter("Nachfragen annehmen", "Wer von dir eine Antwort bekommen hat, darf dich noch einmal fragen. Schaltest du das aus, kommen keine neuen.", ich ? ich.rr : true, mit((v) => sende({ t: "setze", rr: v }))),
+    schalter("Ton und Vibration bei neuen Fragen", null, ton, (v) => { ton = v; merk("ton", v); if (v) klingel(); }));
+  const code = h("input", { class: "feld", placeholder: "Code von deinem anderen Gerät", "aria-label": "Übertragungscode", autocomplete: "off", spellcheck: "false" }), feld = h("div");
+  s.append(h("div", { class: "einst" }, h("h2", {}, "Übertragungscode"), h("p", {}, "Damit nutzt du Name, Credits und Punkte auch in einem anderen Browser. Der Chatverlauf zieht nicht mit um. Gib den Code niemandem."), feld,
+    h("div", { class: "reihe" }, h("button", { class: "knopf", onclick: async () => { if (await willkommen()) feld.replaceChildren(h("div", { class: "code" }, (konto.uid + konto.key).toUpperCase().match(/.{1,5}/g).join("-")), h("button", { class: "leicht", onclick: () => kopiere((konto.uid + konto.key).toUpperCase().match(/.{1,5}/g).join("-")) }, "Code kopieren")); } }, "Code anzeigen")),
+    h("form", { class: "feldreihe", onsubmit: async (e) => {
+      e.preventDefault(); const c = code.value.toLowerCase().replace(/[^0-9a-f]/g, ""); if (c.length !== 40) return toast("Der Code ist unvollständig. Er hat 40 Zeichen.");
+      if (ich && !(await frage({ titel: "Konto wechseln?", inhalt: [h("p", {}, "Credits und Punkte in diesem Browser werden durch die des anderen Geräts ersetzt.")], knoepfe: [{ t: "Abbrechen", w: false }, { t: "Wechseln", w: true, voll: true }] }))) return;
+      const alt = konto; konto = { uid: c.slice(0, 16), key: c.slice(16) }; const probe = new WebSocket(ws.url);
+      probe.onopen = () => probe.send(JSON.stringify({ t: "hallo", ...konto })); probe.onmessage = (m) => { const o = JSON.parse(m.data); if (o.t === "gast") { konto = alt; toast("Diesen Code gibt es nicht."); probe.close(); } if (o.t === "ich") { merk("konto", konto); merk("gewechselt", 1); probe.close(); location.reload(); } };
+    } }, code, h("button", { class: "knopf" }, "Anmelden"))));
+  s.append(h("div", { class: "einst" }, h("h2", {}, "Zum Startbildschirm"), h("p", {}, `Dann öffnet sich ${N} wie eine App.`), h("div", {}, h("button", { class: "knopf", onclick: async () => {
+    if (installieren) { installieren.prompt(); installieren = null; return; }
+    const ios = /iPhone|iPad/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    frage({ titel: "Zum Startbildschirm hinzufügen", inhalt: [h("p", {}, ios ? "Tippe in Safari auf das Teilen-Symbol und wähle „Zum Home-Bildschirm“." : "Öffne das Menü deines Browsers und wähle „Zum Startbildschirm hinzufügen“ oder „App installieren“.")], knoepfe: [{ t: "OK", w: 1, voll: true }] });
+  } }, "Hinzufügen"))));
+  s.append(h("div", { class: "einst" }, h("h2", {}, "Blockierte Personen"), !sperren?.length ? h("p", {}, "Du hast niemanden blockiert.") : h("ul", { class: "liste" }, sperren.map((x) => h("li", { class: "reihe", style: "justify-content:space-between" }, h("span", {}, x.nick || "Ohne Namen", h("span", { class: "wann" }, ", " + wann(x.ts))), h("button", { class: "knopf", onclick: () => sende({ t: "entsperre", id: x.id }) }, "Freigeben"))))));
+  s.append(h("div", { class: "einst" }, h("h2", {}, "Regeln und Rechtliches"), h("div", { class: "reihe" }, h("button", { class: "knopf", onclick: () => regeln(false) }, "Verhaltensregeln"), h("a", { href: "/nutzungsbedingungen" }, "Nutzungsbedingungen"), h("a", { href: "/datenschutz" }, "Datenschutz"), h("a", { href: "/impressum" }, "Impressum"))));
+  s.append(h("div", { class: "einst" }, h("h2", {}, "Alle Daten löschen"), h("p", {}, "Löscht dein Konto, Credits, Punkte, geteilte Seiten und den Verlauf in diesem Browser. Das lässt sich nicht rückgängig machen."), h("div", {}, h("button", { class: "knopf rot", onclick: async () => {
+    if (!(await frage({ titel: "Wirklich alles löschen?", inhalt: [h("p", {}, "Dein Konto und dein Verlauf sind danach weg.")], knoepfe: [{ t: "Abbrechen", w: false }, { t: "Alles löschen", w: true, voll: true }] }))) return;
+    if (ich) { if (ws?.readyState !== 1) return toast("Keine Verbindung. Versuch es gleich noch mal."); roh({ t: "weg" }); await new Promise((r) => { const ab = Date.now(), i = setInterval(() => { if (!ich || Date.now() - ab > 5000) { clearInterval(i); r(); } }, 50); }); if (ich) return toast("Das hat nicht geklappt. Versuch es noch mal."); }
+    await leere("chats"); await leere("arbeit"); ["konto", "modi", "regeln", "ton", "gewechselt", "schicht"].forEach((k) => merk(k)); location.hash = "#/neu"; location.reload();
+  } }, "Alle Daten löschen"))));
+  return s;
+}
+addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installieren = e; });
+
+// ---------- Rahmen ----------
+
+const TITEL = document.title;
+function kopf() {
+  const c = $("#credits"); c.hidden = !ich; if (ich) { c.textContent = cr(ich.credits) + (ich.gratis ? ", 1 gratis" : ""); }
+  $("#dienst").hidden = !dienst || ansicht === "arbeit"; $("#dienstpunkt").hidden = !dienst; const z = $("#postzahl"); z.hidden = !ich?.neu; z.textContent = ich?.neu || ""; werkzeuge();
+}
+$("#credits").addEventListener("click", () => frage({ titel: cr(ich.credits), inhalt: [h("p", {}, "Mit Credits stellst du Fragen. Für jede Antwort, die du als KI gibst, bekommst du einen. Kaufen kann man sie nicht."), h("p", {}, `Text ${PREISE.text}, Bild ${PREISE.image}, Stimme ${PREISE.voice}, Zeichnung ${PREISE.draw}, Anruf ${PREISE.call} pro Minute.`)], knoepfe: [{ t: "Schließen", w: 0 }, { t: "Als KI arbeiten", w: 1, voll: true }] }).then((w) => { if (w) location.hash = "#/arbeit"; }));
+
+function zeige() {
+  const c = ansicht === "chat", leer = c && !chat?.n.length;
+  $("#v-chat").hidden = !c; $("#v-seite").hidden = c; $("#start").hidden = !leer;
+  const ziel = leer ? $("#platz-start") : $("#platz-unten"), form = $("#eingabe-form");
+  if (form.parentElement !== ziel) { const f = document.activeElement === ein; ziel.append(form, $("#fehlbar")); if (f) ein.focus(); }
+  document.querySelectorAll("[data-v]").forEach((a) => { a.classList.toggle("an", a.dataset.v === ansicht); a.dataset.v === ansicht ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"); });
+  const t = c && chat?.n.length ? chat.titel : ""; $("#titel").textContent = t; $("#kopfmarke").hidden = !!t;
+  kopf(); seite();
+  if (c) { verlauf(); return; }
+  const v = $("#v-seite"), y = v.scrollTop; v.replaceChildren({ arbeit: arbeitSeite, rangliste: rangSeite, mitteilungen: postSeite, einstellungen: einstSeite }[ansicht]()); v.scrollTop = y;
+}
+function weg() {
+  const [, a, id] = (location.hash || "#/").split("/"), alt = ansicht + (chat?.id || "");
+  document.body.classList.remove("offen"); $("#menue").setAttribute("aria-expanded", "false");
+  if (["arbeit", "rangliste", "mitteilungen", "einstellungen"].includes(a)) ansicht = a;
+  else { ansicht = "chat"; chat = a === "chat" ? chats.find((x) => x.id === id) || null : null; if (alt !== "chat" + (chat?.id || "")) nachfrage = null; }
+  if (a === "rangliste") hole(); if (ich && a === "mitteilungen") { briefe = null; sende({ t: "post" }); } if (ich && a === "einstellungen") sende({ t: "sperren" });
+  if (a === "arbeit") { document.title = TITEL; job?.toast?.remove(); }
+  zeige(); if (alt !== ansicht + (chat?.id || "")) { $("#v-seite").scrollTop = 0; ansicht === "chat" && chat ? runter() : (rolle.scrollTop = 0); if (ansicht === "chat" && matchMedia("(pointer:fine)").matches) ein.focus({ preventScroll: true }); }
+}
+addEventListener("hashchange", weg);
+
+// Bildschirmhöhe über der Tastatur, damit Eingabe und Senden-Knopf auf dem Handy sichtbar bleiben
+const vv = window.visualViewport;
+if (vv) {
+  const f = () => { document.documentElement.style.setProperty("--h", Math.round(vv.height) + "px"); if (vv.scale === 1 && scrollY) scrollTo(0, 0); };
+  let alt = vv.height; vv.addEventListener("resize", () => { const dran = untenDran(); f(); if (vv.height < alt - 80 && dran && chat) runter(); alt = vv.height; }); vv.addEventListener("scroll", f); f();
+}
+// Der Karton auf der Startseite schaut dem Zeiger und dem Getippten hinterher
+const blick = (x, y) => { const g = $("#grussbild").style; g.setProperty("--bx", x.toFixed(2)); g.setProperty("--by", y.toFixed(2)); };
+geladen.then(() => { $("#grussbild").replaceChildren(zeichen(136, "folgt")); if (chat) verlauf(); });
+addEventListener("pointermove", (e) => { if ($("#start").hidden) return; const r = $("#grussbild").getBoundingClientRect(), x = e.clientX - r.left - r.width / 2, y = e.clientY - r.top - r.height * 0.58, d = Math.hypot(x, y) || 1, k = Math.min(1, d / 160); blick((x / d) * 3 * k - 0.6, (y / d) * 2.4 * k); }, { passive: true });
+ein.addEventListener("input", () => { if (!$("#start").hidden) blick(-2.8 + Math.min(1, ein.value.length / 60) * 5, 2.5); });
+ein.addEventListener("focus", () => { if (!$("#start").hidden) blick(-1.4, 2.4); });
+$("#menue").addEventListener("click", () => { const o = document.body.classList.toggle("offen"); $("#menue").setAttribute("aria-expanded", o); if (o) $("#leiste a").focus(); });
+$("#schleier").addEventListener("click", () => document.body.classList.remove("offen"));
+addEventListener("keydown", (e) => { if (e.key === "Escape") document.body.classList.remove("offen"); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden) document.title = TITEL; });
+addEventListener("beforeunload", (e) => { if (anruf?.laeuft) e.preventDefault(); });
+
+(async () => {
+  [chats, arbeit] = await Promise.all([alle("chats"), alle("arbeit")]); arbeit.sort((a, b) => b.ts - a.ts);
+  for (const c of chats) for (const e of c.n) if (e.r === "k" && e.modus === "call" && !["fertig", "abgebrochen"].includes(e.s)) e.s = "abgebrochen"; else if (e.s === "neu") e.s = "weg";
+  if (weiss("gewechselt")) { merk("gewechselt"); toast("Angemeldet. Deine Credits und Punkte sind da."); }
+  weg(); verbinde();
+})();

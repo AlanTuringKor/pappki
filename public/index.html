@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<title>{{NAME}} – die Fake KI, bei der Menschen antworten</title>
+<meta name="description" content="Stell {{NAME}} eine Frage und ein echter Mensch antwortet dir, als wäre er eine KI. Mit Text, Zeichnung oder Stimme. Kostenlos und ohne Anmeldung.">
+<link rel="canonical" href="{{BASIS}}/">
+<meta property="og:site_name" content="{{NAME}}">
+<meta property="og:title" content="{{NAME}} – die Fake KI, bei der Menschen antworten">
+<meta property="og:description" content="Außen KI, innen Mensch. Stell eine Frage oder sei selbst die KI.">
+<meta property="og:url" content="{{BASIS}}/">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="de_DE">
+<meta property="og:image" content="{{BASIS}}/og.png">
+<meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#fbf8f1" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#24201c" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="/icons/klein.svg" type="image/svg+xml">
+<link rel="icon" href="/icons/icon-96.png" sizes="96x96" type="image/png">
+<link rel="apple-touch-icon" href="/icons/icon-180.png">
+<link rel="manifest" href="/app.webmanifest">
+<link rel="preload" href="/fonts/newsreader.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/instrument-sans.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/app.css">
+<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"{{NAME}}","alternateName":["Papp KI","{{NAME}} Fake KI"],"url":"{{BASIS}}/","inLanguage":"de"},{"@type":"WebApplication","name":"{{NAME}}","url":"{{BASIS}}/","applicationCategory":"EntertainmentApplication","operatingSystem":"Web","browserRequirements":"JavaScript","inLanguage":"de","description":"Eine Fake KI, bei der echte Menschen antworten und so tun, als wären sie eine künstliche Intelligenz.","offers":{"@type":"Offer","price":"0","priceCurrency":"EUR"}}]}</script>
+</head>
+<body>
+<a class="sprung" href="#eingabe">Zum Eingabefeld</a>
+<div id="app">
+  <aside id="leiste" aria-label="Menü">
+    <a href="#/" class="marke" id="marke"><img src="/icons/klein.svg" alt="" width="34" height="34">{{NAME}}</a>
+    <nav>
+      <a href="#/neu" class="nav" data-i="neu">Neuer Chat</a>
+      <a href="#/arbeit" class="nav" data-i="arbeit" data-v="arbeit">Als {{NAME}} arbeiten<span class="punkt" id="dienstpunkt" hidden></span></a>
+      <a href="#/rangliste" class="nav" data-i="rang" data-v="rangliste">Rangliste</a>
+      <a href="#/mitteilungen" class="nav" data-i="post" data-v="mitteilungen">Mitteilungen<span class="zahl" id="postzahl" hidden></span></a>
+      <a href="#/einstellungen" class="nav" data-i="einst" data-v="einstellungen">Einstellungen</a>
+    </nav>
+    <div id="chats" aria-label="Chats"></div>
+    <div class="fuss"><a href="/impressum">Impressum</a><a href="/datenschutz">Datenschutz</a><a href="/nutzungsbedingungen">Bedingungen</a></div>
+  </aside>
+  <div id="schleier"></div>
+  <div id="buehne">
+    <header id="kopf">
+      <button class="ikon" id="menue" aria-label="Menü öffnen" aria-expanded="false" data-i="menue"></button>
+      <a href="#/" class="kopfmarke" id="kopfmarke"><img src="/icons/klein.svg" alt="" width="30" height="30">{{NAME}}</a>
+      <span id="titel"></span>
+      <a href="#/arbeit" id="dienst" class="pille dienst" hidden>Im Dienst</a>
+      <button id="credits" class="pille" hidden></button>
+    </header>
+    <div id="funk" role="status" hidden>Verbindung unterbrochen. Neuer Versuch läuft.</div>
+    <main id="haupt">
+      <section id="v-chat">
+        <div id="rolle">
+          <div id="start">
+            <div id="gruss"><span id="grussbild"><img src="/icons/zeichen.svg" alt="" width="136" height="136"></span><h1><span>Frag mich was.</span> <span>Ich bin bestimmt eine KI.</span></h1></div>
+            <div id="platz-start">
+              <form id="eingabe-form" autocomplete="off">
+                <div id="hinweiszeile" hidden></div>
+                <textarea id="eingabe" rows="1" maxlength="1000" placeholder="Frag irgendwas" aria-label="Deine Frage"></textarea>
+                <div class="werkzeuge">
+                  <button type="button" class="wz" id="w-denk" data-i="uhr" aria-haspopup="menu" aria-expanded="false" title="Denkzeit"><span>Normal</span></button>
+                  <button type="button" class="wz" id="w-zufall" data-i="wuerfel" title="Zufallsfrage" aria-label="Zufallsfrage stellen"></button>
+                  <button type="button" class="wz" data-m="image" data-i="bild" title="Bild" aria-label="Antwort als Bild" aria-pressed="false"></button>
+                  <button type="button" class="wz" data-m="draw" data-i="stift" title="Zeichnung" aria-label="Antwort als Zeichnung" aria-pressed="false"></button>
+                  <button type="button" class="wz" data-m="voice" data-i="welle" title="Stimme" aria-label="Antwort als Sprachnachricht" aria-pressed="false"></button>
+                  <button type="button" class="wz" data-m="call" data-i="hoerer" title="Anruf" aria-label="Anrufen" aria-pressed="false"></button>
+                  <button type="submit" id="senden" data-i="hoch" aria-label="Frage senden" disabled></button>
+                </div>
+              </form>
+              <p class="klein mitte" id="fehlbar">{{NAME}} kann Fehler machen. Es ist ja auch nur ein Mensch.</p>
+            </div>
+            <div id="ueber">
+              <div class="welle" aria-hidden="true"></div>
+              <h2>{{NAME}} ist eine Fake KI</h2>
+              <p>{{NAME}} sieht aus wie ein KI-Chatbot, aber hinter jeder Antwort steckt ein Mensch. Du stellst eine Frage, und irgendwo leuchtet sie auf dem Bildschirm einer fremden Person auf. Die hat ein paar Sekunden Zeit, so zu antworten, wie es eine künstliche Intelligenz tun würde. Mal klug, mal Quatsch, mal eine Zeichnung von einem Pferd.</p>
+              <h2>So funktioniert es</h2>
+              <ol>
+                <li><strong>Frag etwas.</strong> Die erste Textfrage ist gratis. Du kannst dir auch eine Zeichnung, ein Bild oder eine Sprachnachricht wünschen oder anrufen.</li>
+                <li><strong>Sei selbst die KI.</strong> Stempel dich ein und beantworte Fragen von anderen. Für jede Antwort bekommst du einen Credit.</li>
+                <li><strong>Frag weiter.</strong> Mit deinen Credits stellst du die nächsten Fragen. Kaufen kann man sie nicht.</li>
+              </ol>
+              <h2>Häufige Fragen</h2>
+              <details><summary>Antwortet hier wirklich keine echte KI?</summary><p>Richtig. Alle Antworten kommen von Menschen, die gerade im Dienst sind. Wenn niemand Zeit hat, wartet deine Frage, statt dass heimlich eine echte KI einspringt.</p></details>
+              <details><summary>Was kostet {{NAME}}?</summary><p>Nichts. Es gibt keine Anmeldung, kein Abo und keine Credits zu kaufen.</p></details>
+              <details><summary>Kann ich mich auf die Antworten verlassen?</summary><p>Nein. {{NAME}} ist Unterhaltung. Frag bei Gesundheit, Recht und Geld lieber jemanden, der sich auskennt.</p></details>
+              <details><summary>Ab welchem Alter darf ich mitmachen?</summary><p>Ab {{ALTER}} Jahren. Bilder, Sprachnachrichten und Anrufe sind ab 18.</p></details>
+              <details><summary>Woher kommt die Idee?</summary><p>Menschen, die sich als KI ausgeben, wurden 2026 mit der englischen Seite „Your AI Slop Bores Me“ und der japanischen „ニセモノAI“ (Nisemono AI, auf Koreanisch „가짜 AI“) bekannt. {{NAME}} ist eine unabhängige deutschsprachige Seite für Deutschland, Österreich und die Schweiz und gehört nicht zu diesen Angeboten.</p></details>
+              <p class="fussnote"><a href="/nutzungsbedingungen">Nutzungsbedingungen</a><a href="/datenschutz">Datenschutz</a><a href="/impressum">Impressum</a></p>
+            </div>
+          </div>
+          <div id="verlauf" aria-live="polite"></div>
+        </div>
+        <div id="platz-unten"></div>
+      </section>
+      <section id="v-seite" hidden></section>
+    </main>
+  </div>
+</div>
+<div id="toasts" role="status" aria-live="polite"></div>
+<noscript><p class="ohnejs">{{NAME}} braucht JavaScript, um Fragen zu verschicken.</p></noscript>
+<script src="/app.js" type="module"></script>
+</body>
+</html>

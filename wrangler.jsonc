@@ -1,0 +1,13 @@
+{
+  // Der Name muss in Cloudflare genauso heißen. Er bestimmt auch die Adresse: pappki.DEINNAME.workers.dev
+  "name": "pappki",
+  "main": "src/index.js",
+  "compatibility_date": "2026-10-01",
+  "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": ["/", "/index.html"] },
+  "durable_objects": {
+    "bindings": [{ "name": "LOBBY", "class_name": "Lobby" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Lobby"] }],
+  "observability": { "enabled": false },
+  "keep_vars": true
+}
