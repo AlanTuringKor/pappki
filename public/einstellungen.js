@@ -8,11 +8,11 @@ export const SEITE = {
 // Hier trägst du deine Angaben ein. Sie erscheinen im Impressum und in der Datenschutzerklärung.
 // Nur den Text zwischen den Anführungszeichen ändern.
 export const BETREIBER = {
-  name: "",      // z. B. "Max Mustermann"
+  name: "Mingi Hong",      // z. B. "Max Mustermann"
   strasse: "",   // z. B. "Musterstraße 1"
   ort: "",       // z. B. "10115 Berlin"
   land: "Deutschland",
-  email: "",     // z. B. "kontakt@deine-domain.de"
+  email: "mingihongkim@gmail.com",     // z. B. "kontakt@deine-domain.de"
 };
 
 // Hier schaltest du Funktionen an (true) oder aus (false).
