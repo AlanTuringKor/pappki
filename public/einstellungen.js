@@ -9,8 +9,8 @@ export const SEITE = {
 // Nur den Text zwischen den Anführungszeichen ändern.
 export const BETREIBER = {
   name: "Mingi Hong",      // z. B. "Max Mustermann"
-  strasse: "",   // z. B. "Musterstraße 1"
-  ort: "",       // z. B. "10115 Berlin"
+  strasse: "private Strasse 67",   // z. B. "Musterstraße 1"
+  ort: "99999 Wunderland",       // z. B. "10115 Berlin"
   land: "Deutschland",
   email: "mingihongkim@gmail.com",     // z. B. "kontakt@deine-domain.de"
 };
