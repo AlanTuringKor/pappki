@@ -30,7 +30,7 @@ git push -u origin main
 
 Auf GitHub `public/einstellungen.js` öffnen, auf den Stift klicken und unter `BETREIBER` Name, Anschrift und E-Mail eintragen. **Commit changes**. Daraus entstehen Impressum und Datenschutzerklärung.
 
-In derselben Datei schaltest du Bild, Zeichnung und Stimme an oder aus und änderst Preise und Denkzeiten.
+In derselben Datei schaltest du Bild, Zeichnung und Stimme an oder aus und änderst Startguthaben, Preise und Denkzeiten.
 
 ## 3. Bei Cloudflare starten
 

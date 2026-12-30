@@ -28,6 +28,9 @@ export const MINDESTALTER = 16;
 // Preise in Credits.
 export const PREISE = { text: 1, image: 2, voice: 2, draw: 3 };
 
+// So viele Credits bekommt jedes neue Konto. 10 reichen, um alles einmal auszuprobieren: jede Antwortart, einen Super-Like und eine Nachfrage.
+export const STARTCREDITS = 10;
+
 // Denkzeit: Sekunden für normale Antworten, Sekunden für Zeichnungen, Aufpreis in Credits.
 export const DENKZEIT = [
   { name: "Blitz", sek: 30, zeichnen: 150, plus: 0 },

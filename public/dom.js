@@ -47,7 +47,7 @@ export function frage(o) {
   return new Promise((ok) => {
     const d = h("dialog", { "aria-labelledby": "dt" }), form = h("form", { method: "dialog" });
     const zu = (w) => { d.close(); d.remove(); ok(w); };
-    form.append(h("h2", { id: "dt" }, o.titel), ...(o.inhalt || []).flat());
+    form.append(h("h2", { id: "dt" }, o.titel), ...(o.inhalt || []).flat().filter(Boolean));
     form.append(h("div", { class: "unten" }, o.knoepfe.map((k) => h("button", { type: "button", class: "knopf" + (k.voll ? " voll" : "") + (k.rot ? " rot" : ""), onclick: () => { if (k.pruefe && !k.pruefe()) return; zu(k.w); } }, k.t))));
     form.addEventListener("submit", (e) => { e.preventDefault(); form.querySelector(".knopf.voll")?.click(); });
     d.addEventListener("cancel", (e) => { e.preventDefault(); zu(null); });

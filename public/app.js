@@ -1,4 +1,4 @@
-import { SEITE, FUNKTIONEN, PREISE, DENKZEIT, MINDESTALTER } from "./einstellungen.js";
+import { SEITE, FUNKTIONEN, PREISE, STARTCREDITS, DENKZEIT, MINDESTALTER } from "./einstellungen.js";
 import { FRAGEN } from "./fragen.js";
 import { klingtNachKrise } from "./krise.js";
 import { h, ikon, gesicht, auswahl, frage, toast, wann } from "./dom.js";
@@ -178,6 +178,7 @@ async function willkommen() {
   const w = await frage({
     titel: `Willkommen bei ${N}`, inhalt: [
       h("p", {}, "Hier antwortet keine KI. Deine Frage geht an eine fremde Person, die so tut, als wäre sie eine. Genauso kannst du selbst die KI spielen."),
+      STARTCREDITS > 0 && h("p", {}, `Zum Start bekommst du ${cr(STARTCREDITS)}, um alles einmal auszuprobieren.`),
       h("p", {}, "Schreib nichts Persönliches: keine Namen, Adressen oder Kontakte."),
       h("label", { class: "haken" }, ok, h("span", {}, `Ich bin mindestens ${MINDESTALTER} Jahre alt.`)),
       h("p", { class: "klein" }, "Mit „Starten“ stimmst du den ", h("a", { href: "/nutzungsbedingungen", target: "_blank" }, "Nutzungsbedingungen"), " zu. Wie wir mit Daten umgehen, steht in der ", h("a", { href: "/datenschutz", target: "_blank" }, "Datenschutzerklärung"), "."),
@@ -620,10 +621,11 @@ addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installiere
 
 const TITEL = document.title;
 function kopf() {
-  const c = $("#credits"); c.hidden = !ich; if (ich) c.textContent = ich.gratis && ich.credits < 1 ? "1 gratis" : cr(ich.credits);
+  const c = $("#credits"), gast = !ich && !konto && STARTCREDITS > 0; c.hidden = !ich && !gast; // Wer neu ist, sieht schon vor der ersten Frage, was es zum Start gibt
+  c.textContent = gast ? cr(STARTCREDITS) : !ich ? "" : ich.gratis && ich.credits < 1 ? "1 gratis" : cr(ich.credits);
   $("#dienstpunkt").hidden = !dienst; const z = $("#postzahl"); z.hidden = !ich?.neu; z.textContent = ich?.neu || ""; werkzeuge();
 }
-$("#credits").addEventListener("click", () => frage({ titel: cr(ich.credits), inhalt: [ich.gratis && h("p", {}, "Dazu ist eine Textfrage gratis."), h("p", {}, "Mit Credits stellst du Fragen. Für jede Antwort, die du als KI gibst, bekommst du einen. Kaufen kann man sie nicht."), h("p", {}, `Text ${PREISE.text}, Bild ${PREISE.image}, Stimme ${PREISE.voice}, Zeichnung ${PREISE.draw}.`)], knoepfe: [{ t: "Schließen", w: 0 }, { t: "Fragen beantworten", w: 1, voll: true }] }).then((w) => { if (w) location.hash = "#/arbeit"; }));
+$("#credits").addEventListener("click", () => frage({ titel: cr(ich ? ich.credits : STARTCREDITS), inhalt: [!ich && h("p", {}, "Die bekommst du zum Start, um alles einmal auszuprobieren."), (!ich || ich.gratis) && h("p", {}, "Dazu ist eine Textfrage gratis."), h("p", {}, "Mit Credits stellst du Fragen. Für jede Antwort, die du als KI gibst, bekommst du einen. Kaufen kann man sie nicht."), h("p", {}, `Text ${PREISE.text}, Bild ${PREISE.image}, Stimme ${PREISE.voice}, Zeichnung ${PREISE.draw}.`)], knoepfe: [{ t: "Schließen", w: 0 }, { t: "Fragen beantworten", w: 1, voll: true }] }).then((w) => { if (w) location.hash = "#/arbeit"; }));
 
 function zeige() {
   const c = ansicht === "chat", leer = c && !chat?.n.length;

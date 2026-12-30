@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
-import { FUNKTIONEN, PREISE, DENKZEIT, MINDESTALTER } from "../public/einstellungen.js";
+import { FUNKTIONEN, PREISE, STARTCREDITS, DENKZEIT, MINDESTALTER } from "../public/einstellungen.js";
 import { FRAGEN } from "../public/fragen.js";
 import { klingtNachKrise } from "../public/krise.js";
 
@@ -230,8 +230,8 @@ export class Lobby extends DurableObject {
     alt.push(jetzt); this.ips.set(v.ip, alt);
     if (this.ips.size > 5000) this.ips.delete(this.ips.keys().next().value);
     const uid = zufall(8), key = zufall(12);
-    this.sql.exec("INSERT INTO nutzer(id,schluessel,neu,da) VALUES(?,?,?,?)", uid,
-      hex(await crypto.subtle.digest("SHA-256", enc.encode(key))), jetzt, jetzt);
+    this.sql.exec("INSERT INTO nutzer(id,schluessel,credits,neu,da) VALUES(?,?,?,?,?)", uid,
+      hex(await crypto.subtle.digest("SHA-256", enc.encode(key))), STARTCREDITS, jetzt, jetzt);
     v.uid = uid; this.merke(ws);
     this.zaehl("neue");
     this.sende(ws, { t: "konto", uid, key });

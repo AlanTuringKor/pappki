@@ -1,5 +1,5 @@
 import { Lobby } from "./lobby.js";
-import { SEITE, MINDESTALTER } from "../public/einstellungen.js";
+import { SEITE, STARTCREDITS, MINDESTALTER } from "../public/einstellungen.js";
 import { schriftzug, impressum, datenschutz, bedingungen, teilseite, verwaltung, fehlt } from "./seiten.js";
 export { Lobby };
 
@@ -37,7 +37,7 @@ export default {
     if (p === "/" || p === "/index.html") {
       if (p !== "/") return Response.redirect(url.origin + "/", 301);
       vorlage ??= await (await env.ASSETS.fetch(new Request(url.origin + "/", { headers: {} }))).text();
-      const t = vorlage.replaceAll("{{SCHRIFTZUG}}", schriftzug).replaceAll("{{NAME}}", SEITE.name).replaceAll("{{BASIS}}", basis).replaceAll("{{ALTER}}", String(MINDESTALTER));
+      const t = vorlage.replaceAll("{{SCHRIFTZUG}}", schriftzug).replaceAll("{{NAME}}", SEITE.name).replaceAll("{{BASIS}}", basis).replaceAll("{{ALTER}}", String(MINDESTALTER)).replaceAll("{{STARTCREDITS}}", String(STARTCREDITS));
       return html(t, 200, {
         "content-security-policy": "default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self' ws: wss:; style-src 'self' 'unsafe-inline'; script-src 'self'; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
         "permissions-policy": "microphone=(self), camera=(), geolocation=()", "cache-control": "no-cache", "referrer-policy": "strict-origin-when-cross-origin",

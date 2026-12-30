@@ -53,6 +53,6 @@ npm run dev      # http://localhost:8787
 ## Beim Ändern beachten
 
 - Neue Datei in `public/`: auch in `public/_routes.json` unter `exclude` eintragen.
-- Neue Antwortart: `MODI`, `AB18` und `AN` stehen in `src/lobby.js` und in `public/app.js`, dazu kommen `PREISE` und `FUNKTIONEN` in `einstellungen.js`, `FRAGEN` in `fragen.js` und der Knopf in `index.html`.
+- Neue Antwortart: `MODI`, `AB18` und `AN` stehen in `src/lobby.js` und in `public/app.js`, dazu kommen `PREISE`, `FUNKTIONEN` und `STARTCREDITS` (soll für alles einmal reichen) in `einstellungen.js`, `FRAGEN` in `fragen.js` und der Knopf in `index.html`.
 - Funktion entfernt oder geändert: Startseite (`index.html`), Datenschutz und Nutzungsbedingungen (`src/seiten.js`) und README nachziehen.
 - Den Anruf gibt es nicht mehr. Die übrigen Stellen mit `"call"` zeigen nur noch alte Einträge und Meldungen an.
