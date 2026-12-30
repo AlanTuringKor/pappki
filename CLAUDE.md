@@ -38,6 +38,12 @@ npm run dev      # http://localhost:8787
 
 **Oberfläche.** `public/app.js` baut die Ansichten mit `h()` aus `dom.js`. `zeige()` zeichnet die aktuelle Ansicht komplett neu, die Navigation läuft über den Hash.
 
+**Gestaltung.** Die Seite soll ruhig wirken, wie ein gewöhnlicher KI-Dienst. Karton gibt es nur an wenigen Stellen: die Wellpappe unten am Eingabefeld, die kleinen Gesichter neben den Antworten und das Paket. Schrift ist Chivo. Shantell Sans (`.hand`) steht nur im Schriftzug und auf dem Paket.
+
+**Nummern.** `nummer()` in `src/lobby.js` leitet aus der Kennung die Nummer ab, die neben Antworten und in der Rangliste steht („Nr. 1566“). `gesicht()` in `dom.js` macht daraus die Farbe des Klebebands. Alte Antworten haben keine Nummer, `nr` ist dann 0 oder fehlt.
+
+**Paket.** Kommt eine Antwort an, während ihr Chat nicht offen ist, zeigt `melde()` in `app.js` das Paket aus `public/paket.js`. `stand(t)` rechnet die Winkel als CSS-Variablen aus, Maße und Aussehen stehen in `app.css` unter „Paket“. Läuft gerade eine Aufgabe oder tippt jemand, gibt es stattdessen einen kurzen Hinweis. Wer weniger Bewegung eingestellt hat, sieht das Paket gleich offen.
+
 **Teilen.** `public/teilbild.js` zeichnet Frage und Antwort im Browser auf ein Bild. Eine öffentliche Seite (`/s/…`) entsteht nur, wenn jemand ausdrücklich den Link wählt.
 
 **Gemeinsame Dateien.** `einstellungen.js`, `fragen.js` und `krise.js` in `public/` nutzen Server und Browser. Sie dürfen weder DOM noch Worker-APIs verwenden und sind öffentlich abrufbar.

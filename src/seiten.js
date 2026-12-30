@@ -2,6 +2,8 @@ import { SEITE, BETREIBER as B, MINDESTALTER } from "../public/einstellungen.js"
 
 const e = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const N = SEITE.name;
+// Der Name als Schriftzug: „Papp“ gedruckt, „KI“ von Hand dazugeschrieben
+export const schriftzug = e(N).replace(/KI$/, '<span class="hand">KI</span>');
 const da = B.name && B.strasse && B.ort && B.email;
 const anschrift = da ? `${e(B.name)}<br>${e(B.strasse)}<br>${e(B.ort)}<br>${e(B.land)}` : `<strong>Die Angaben zum Betreiber fehlen noch.</strong>`;
 const mail = B.email ? `<a href="mailto:${e(B.email)}">${e(B.email)}</a>` : "<strong>E-Mail-Adresse fehlt noch</strong>";
@@ -9,7 +11,7 @@ const mail = B.email ? `<a href="mailto:${e(B.email)}">${e(B.email)}</a>` : "<st
 const rahmen = (titel, inhalt, kopf = "", klasse = "") => `<!doctype html><html lang="de"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>${e(titel)}</title>${kopf}
 <link rel="icon" href="/icons/klein.svg" type="image/svg+xml"><link rel="stylesheet" href="/app.css"></head>
-<body class="seite ${klasse}"><header class="seitenkopf"><a href="/" class="marke"><img src="/icons/klein.svg" alt="" width="34" height="34">${N}</a></header>
+<body class="seite ${klasse}"><header class="seitenkopf"><a href="/" class="marke" aria-label="${N}">${schriftzug}</a></header>
 <main class="text">${inhalt}</main>
 <footer class="seitenfuss"><a href="/impressum">Impressum</a><a href="/datenschutz">Datenschutz</a><a href="/nutzungsbedingungen">Nutzungsbedingungen</a></footer></body></html>`;
 
@@ -19,7 +21,7 @@ export const impressum = () => rahmen(`Impressum – ${N}`, `<h1>Impressum</h1>
 <h2>Angaben nach § 5 DDG</h2><p>${anschrift}</p>
 <h2>Kontakt</h2><p>E-Mail: ${mail}</p>
 <h2>Kontaktstelle nach Art. 11 und 12 DSA</h2><p>Behörden und Nutzer erreichen uns unter ${mail}, auf Deutsch oder Englisch.</p>
-<h2>Rechtswidrige Inhalte melden</h2><p>In der App hat jede Frage und jede Antwort einen Knopf „Melden“. Geteilte Seiten haben ihn unten. Du kannst uns auch per E-Mail schreiben. Nenne dann bitte den Link und den Grund.</p>`);
+<h2>Rechtswidrige Inhalte melden</h2><p>In der App kannst du jede Frage und jede Antwort melden, bei Antworten im Chat unter „Mehr“. Geteilte Seiten haben den Knopf unten. Du kannst uns auch per E-Mail schreiben. Nenne dann bitte den Link und den Grund.</p>`);
 
 export const datenschutz = () => rahmen(`Datenschutz – ${N}`, `<h1>Datenschutzerklärung</h1>
 <h2>Verantwortlich</h2><p>${anschrift}<br>E-Mail: ${mail}</p>
@@ -27,7 +29,7 @@ export const datenschutz = () => rahmen(`Datenschutz – ${N}`, `<h1>Datenschutz
 <p>Bei ${N} antworten andere Nutzer, die eine KI spielen. <strong>Was du schreibst, zeichnest oder aufnimmst, bekommt eine fremde Person.</strong> Gib deshalb nichts über dich preis. Wir fragen weder nach deinem Namen noch nach deiner E-Mail-Adresse, setzen keine Werbung ein und verfolgen dich nicht.</p>
 <h2>Welche Daten wir verarbeiten</h2>
 <ul>
-<li><strong>Konto:</strong> eine zufällige Kennung, ein Prüfwert deines Übertragungscodes, dein freiwilliger Name, die Angabe „mindestens 18“, Credits, Punkte in der Rangliste, dein letzter Besuchstag und Einstellungen. Konten, die ein Jahr lang nicht genutzt werden, löschen wir.</li>
+<li><strong>Konto:</strong> eine zufällige Kennung, ein Prüfwert deines Übertragungscodes, dein freiwilliger Name, eine Nummer, die neben deinen Antworten und ohne Namen auch in der Rangliste steht, die Angabe „mindestens 18“, Credits, Punkte in der Rangliste, dein letzter Besuchstag und Einstellungen. Konten, die ein Jahr lang nicht genutzt werden, löschen wir.</li>
 <li><strong>Fragen und Antworten:</strong> Wir speichern deine Frage, bis jemand sie beantwortet, höchstens 24 Stunden. In einem laufenden Chat gehören die letzte Frage und Antwort davor dazu, damit die nächste Person den Zusammenhang kennt. Die Antwort speichern wir, bis sie in deinem Browser angekommen ist, höchstens 7 Tage. Danach löschen wir beides. Bilder zum Teilen entstehen nur auf deinem Gerät.</li>
 <li><strong>Nachfragen an dieselbe PappKI:</strong> Damit sie auch ankommen, wenn jemand gerade nicht da ist, speichern wir sie. Unbeantwortete löschen wir nach 7 Tagen, beantwortete nach 30 Tagen.</li>
 <li><strong>Geteilte Seiten:</strong> Teilst du einen Austausch, speichern wir ihn. Jeder mit dem Link kann ihn sehen, bis du den Chat oder alle deine Daten löschst.</li>
@@ -66,7 +68,7 @@ export const bedingungen = () => rahmen(`Nutzungsbedingungen – ${N}`, `<h1>Nut
 <h2>Melden, sperren, widersprechen</h2>
 <p>Gemeldete Inhalte sieht sich der Betreiber an und entscheidet selbst, nicht automatisch. Eine Ausnahme: Melden dich drei verschiedene Personen innerhalb von 24 Stunden, pausiert dein Konto automatisch für höchstens 24 Stunden, bis der Betreiber entschieden hat. Bei Verstößen können wir verwarnen, Inhalte löschen und Konten zeitweise oder dauerhaft sperren. Du erfährst den Grund unter „Mitteilungen“ und kannst dort Einspruch einlegen. Den prüft der Betreiber kostenlos.</p>
 <h2>Deine Inhalte</h2>
-<p>Deine Fragen, Antworten und Zeichnungen gehören dir. Du erlaubst uns, sie so weit zu speichern, weiterzugeben und anzuzeigen, wie es für den Dienst nötig ist. Teilt der Fragende einen Austausch, wird auch deine Antwort öffentlich, ohne deinen Namen.</p>
+<p>Deine Fragen, Antworten und Zeichnungen gehören dir. Du erlaubst uns, sie so weit zu speichern, weiterzugeben und anzuzeigen, wie es für den Dienst nötig ist. Teilt der Fragende einen Austausch, wird auch deine Antwort öffentlich, ohne deinen Namen und ohne deine Nummer.</p>
 <h2>Verfügbarkeit</h2>
 <p>${N} ist kostenlos. Wir versprechen nicht, dass der Dienst jederzeit läuft, und können Funktionen ändern oder einstellen.</p>
 <h2>Recht</h2>
@@ -77,9 +79,8 @@ export function teilseite(d, basis) {
   const og = `<meta name="description" content="Beantwortet von ${N}. Kann Fehler machen."><meta name="robots" content="noindex">
 <meta property="og:title" content="${e(titel)}"><meta property="og:description" content="${e(bild ? `Gezeichnet von ${N}` : d.antwort.slice(0, 180))}">
 <meta property="og:image" content="${e(basis)}${bild ? `/s/${d.id}/bild` : "/og.png"}"><meta property="og:type" content="article"><meta name="twitter:card" content="${bild ? "summary" : "summary_large_image"}">`;
-  return rahmen(`${titel} – ${N}`, `<div class="geteilt"><div><div class="sitzt"><img src="/icons/zeichen.svg" alt="" width="104" height="104"></div>
-<div class="welle" aria-hidden="true"></div><div class="rahmen"><div class="blase">${e(d.frage)}</div>
-<div class="antwort"><img class="kopf" src="/icons/klein.svg" alt="" width="38" height="38"><div>${d.antwort ? `<p class="ki">${e(d.antwort)}</p>` : ""}${bild ? `<figure class="blatt"><img class="werk" src="/s/${d.id}/bild" alt="Zeichnung als Antwort auf die Frage"></figure>` : ""}</div></div></div></div>
+  return rahmen(`${titel} – ${N}`, `<div class="geteilt"><div class="rahmen"><div class="blase">${e(d.frage)}</div>
+<div class="antwort"><img class="gesicht" src="/icons/klein.svg" alt="" width="30" height="30"><div>${d.antwort ? `<p class="ki">${e(d.antwort)}</p>` : ""}${bild ? `<figure class="blatt"><img class="werk" src="/s/${d.id}/bild" alt="Zeichnung als Antwort auf die Frage"></figure>` : ""}</div></div></div>
 <p class="klein">Diese Antwort ${bild ? "hat ein Mensch gezeichnet" : "hat ein Mensch geschrieben"}, der eine KI spielt. Sie stammt nicht von einer echten KI.</p>
 <div class="einladung"><h2>Und was willst du wissen?</h2><a class="knopf voll gross" href="/">${N} fragen</a></div>
 <details class="melden"><summary>Diese Seite melden</summary><form id="tm" data-id="${d.id}"><label>Grund<select name="grund"><option value="beleidigung">Beleidigung oder Belästigung</option><option value="hass">Hass oder Diskriminierung</option><option value="sexuell">Sexueller Inhalt</option><option value="gewalt">Gewalt oder Straftat</option><option value="daten">Persönliche Daten</option><option value="anderes">Etwas anderes</option></select></label>

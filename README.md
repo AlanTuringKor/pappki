@@ -87,9 +87,10 @@ Die Seite läuft unter http://localhost:8787. Für die Verwaltung eine Datei `.d
 | `public/einstellungen.js` | Name, Domain, Impressum, Funktionen, Preise |
 | `public/fragen.js` | Zufalls- und Übungsfragen |
 | `public/app.js`, `app.css`, `index.html` | Oberfläche |
+| `public/paket.js`, `paket/` | Das Paket, in dem eine neue Antwort ankommt |
 | `public/teilbild.js` | Bild zum Teilen für WhatsApp und Instagram |
 | `src/lobby.js` | Vermittlung, Credits, Rangliste, Meldungen |
 | `src/seiten.js` | Impressum, Datenschutz, Bedingungen, geteilte Seiten |
 | `src/index.js` | Verteilt Aufrufe, Sitemap |
 
-Die Texte zu Datenschutz und Bedingungen sind Vorlagen und keine Rechtsberatung. Lass sie vor dem öffentlichen Start prüfen. Schriften: Newsreader und Instrument Sans, SIL Open Font License, siehe `public/fonts/LIZENZ.txt`.
+Die Texte zu Datenschutz und Bedingungen sind Vorlagen und keine Rechtsberatung. Lass sie vor dem öffentlichen Start prüfen. Schriften: Chivo und Shantell Sans, SIL Open Font License, siehe `public/fonts/LIZENZ.txt`.

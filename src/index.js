@@ -1,6 +1,6 @@
 import { Lobby } from "./lobby.js";
 import { SEITE, MINDESTALTER } from "../public/einstellungen.js";
-import { impressum, datenschutz, bedingungen, teilseite, verwaltung, fehlt } from "./seiten.js";
+import { schriftzug, impressum, datenschutz, bedingungen, teilseite, verwaltung, fehlt } from "./seiten.js";
 export { Lobby };
 
 const html = (t, s = 200, extra = {}) => new Response(t, {
@@ -37,7 +37,7 @@ export default {
     if (p === "/" || p === "/index.html") {
       if (p !== "/") return Response.redirect(url.origin + "/", 301);
       vorlage ??= await (await env.ASSETS.fetch(new Request(url.origin + "/", { headers: {} }))).text();
-      const t = vorlage.replaceAll("{{NAME}}", SEITE.name).replaceAll("{{BASIS}}", basis).replaceAll("{{ALTER}}", String(MINDESTALTER));
+      const t = vorlage.replaceAll("{{SCHRIFTZUG}}", schriftzug).replaceAll("{{NAME}}", SEITE.name).replaceAll("{{BASIS}}", basis).replaceAll("{{ALTER}}", String(MINDESTALTER));
       return html(t, 200, {
         "content-security-policy": "default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self' ws: wss:; style-src 'self' 'unsafe-inline'; script-src 'self'; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
         "permissions-policy": "microphone=(self), camera=(), geolocation=()", "cache-control": "no-cache", "referrer-policy": "strict-origin-when-cross-origin",
@@ -47,7 +47,7 @@ export default {
     if (p === "/sitemap.xml") return new Response(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${basis}/</loc></url></urlset>\n`, { headers: { "content-type": "application/xml; charset=utf-8" } });
     if (p === "/app.webmanifest") return Response.json({
       name: SEITE.name, short_name: SEITE.name, description: "Die Fake KI, bei der Menschen antworten", lang: "de", start_url: "/", scope: "/", display: "standalone",
-      background_color: "#fbf8f1", theme_color: "#fbf8f1",
+      background_color: "#fefefd", theme_color: "#fefefd",
       icons: [{ src: "/icons/icon-192.png", sizes: "192x192", type: "image/png" }, { src: "/icons/icon-512.png", sizes: "512x512", type: "image/png" }, { src: "/icons/icon-maske.png", sizes: "512x512", type: "image/png", purpose: "maskable" }],
     }, { headers: { "content-type": "application/manifest+json" } });
 

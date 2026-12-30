@@ -18,7 +18,7 @@ const P = {
   hoch: "M12 19V6M6 11.500 12 5.500l6 6",
   stern: "M12 4l2.500 5.200 5.700.8-4.100 4 1 5.700L12 17l-5.100 2.700 1-5.700-4.100-4 5.700-.8z", herz: "M12 20C5 15.500 3.500 12 3.500 9A4.500 4.500 0 0 1 12 7a4.500 4.500 0 0 1 8.500 2c0 3-1.500 6.500-8.500 11z", wieder: "M4 12a8 8 0 0 1 13.700-5.700L20 8.500M20 4v4.500h-4.500M20 12a8 8 0 0 1-13.700 5.700L4 15.500M4 20v-4.500h4.500",
   teilen: "M12 15V4M8 7.500 12 3.500l4 4M5 12v8h14v-8", flagge: "M6 21V4h11l-2 4 2 4H6", sperre: "M12 20.500a8.500 8.500 0 1 0 0-17 8.500 8.500 0 0 0 0 17zM6 6l12 12", muell: "M5 7h14M10 7V4.500h4V7M7 7l1 13h8l1-13", kopie: "M9 9h11v11H9zM5 15H4V4h11v1",
-  radierer: "M8 19 3.500 14.500 13 5l6.500 6.500L12 19zM8 10l6.500 6.500M8 19h12", zurueck: "M4 10h11a5 5 0 0 1 0 10h-4M8 6l-4 4 4 4", vor: "M20 10H9a5 5 0 0 0 0 10h4M16 6l4 4-4 4", text: "M5 6h14M12 6v13", mikro: "M12 15a3 3 0 0 0 3-3V7a3 3 0 0 0-6 0v5a3 3 0 0 0 3 3zM6 12a6 6 0 0 0 12 0M12 18v3", stopp: "M7 7h10v10H7z",
+  radierer: "M8 19 3.500 14.500 13 5l6.500 6.500L12 19zM8 10l6.500 6.500M8 19h12", zurueck: "M4 10h11a5 5 0 0 1 0 10h-4M8 6l-4 4 4 4", vor: "M20 10H9a5 5 0 0 0 0 10h4M16 6l4 4-4 4", text: "M5 6h14M12 6v13", mehr: "|M6 12h.01M12 12h.01M18 12h.01", mikro: "M12 15a3 3 0 0 0 3-3V7a3 3 0 0 0-6 0v5a3 3 0 0 0 3 3zM6 12a6 6 0 0 0 12 0M12 18v3", stopp: "M7 7h10v10H7z",
 };
 export function ikon(n) {
   const NS = "http://www.w3.org/2000/svg", s = document.createElementNS(NS, "svg");
@@ -26,17 +26,22 @@ export function ikon(n) {
   (P[n] || "").split("|").forEach((d, i) => { const p = document.createElementNS(NS, "path"); p.setAttribute("d", d); if (i) p.setAttribute("stroke-width", "2.7"); s.append(p); });
   return s;
 }
-// Der Pappkarton-Roboter. Groß mit allen Details, klein vereinfacht. Die Augen lassen sich bewegen.
-const vorlage = {};
-export const geladen = Promise.all(["zeichen", "klein"].map((n) => fetch(`/icons/${n}.svg`).then((r) => r.text()).then((t) => { vorlage[n] = new DOMParser().parseFromString(t, "image/svg+xml").documentElement; }).catch(() => {})));
-let lauf = 0;
-export function zeichen(g, art) {
-  const n = g < 56 ? "klein" : "zeichen", kl = "kopf" + (art ? " " + (art === true ? "schaut" : art) : "");
-  if (!vorlage[n]) return h("img", { src: `/icons/${n}.svg`, alt: "", width: g, height: g, class: "kopf" });
-  const s = document.importNode(vorlage[n], true), nr = ++lauf;
-  s.setAttribute("width", g); s.setAttribute("height", g); s.setAttribute("class", kl); s.setAttribute("aria-hidden", "true");
-  s.querySelectorAll("[id]").forEach((x) => { x.id += nr; }); s.querySelectorAll("[fill^=url]").forEach((x) => x.setAttribute("fill", x.getAttribute("fill").replace(")", nr + ")")));
-  return s;
+// Der Absender einer Antwort: ein kleiner Karton mit Griffloch, dahinter zwei Augen. Die Farbe des Klebebands kommt aus der Nummer, so erkennt man dieselbe Person wieder.
+const BAND = ["#4c7286", "#a8433a", "#5d7a4f", "#8a5a9a", "#2f6f6a", "#b0702a", "#5f6470", "#3f4a8a"];
+export function gesicht(g, nr, schaut) {
+  const s = new DOMParser().parseFromString(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 30 30" width="${g}" height="${g}" class="gesicht${schaut ? " schaut" : ""}" aria-hidden="true"><rect x="1" y="2" width="28" height="26" rx="4.500" fill="#d6ab74"/><rect x="12.200" y="2" width="5.600" height="7.200" fill="${nr ? BAND[nr % BAND.length] : "#9a6a35"}"/><rect x="5" y="12" width="20" height="10" rx="5" fill="#33210f"/><g fill="#fff"><circle cx="11" cy="17" r="3.900"/><circle cx="19" cy="17" r="3.900"/></g><g class="blick" fill="#211d19"><circle cx="11.900" cy="17" r="1.900"/><circle cx="19.900" cy="17" r="1.900"/></g></svg>`, "image/svg+xml").documentElement;
+  return document.importNode(s, true);
+}
+// Kleines Auswahlmenü an einem Knopf. eintraege: { t, i, zusatz, an, f }
+export function auswahl(knopf, name, eintraege) {
+  if (document.querySelector(".menue")) return;
+  const zu = (ev) => { if (ev?.type === "keydown" && ev.key !== "Escape") return; if (ev?.type === "pointerdown" && m.contains(ev.target)) return; m.remove(); knopf.setAttribute("aria-expanded", "false"); removeEventListener("pointerdown", zu, true); removeEventListener("keydown", zu); };
+  const wahl = eintraege.some((x) => x.an !== undefined);
+  const m = h("div", { class: "menue", role: "menu", "aria-label": name }, eintraege.map((x) => h("button", { type: "button", role: wahl ? "menuitemradio" : "menuitem", "aria-checked": wahl ? !!x.an : undefined, onclick: () => { zu(); knopf.focus(); x.f(); } }, x.i && ikon(x.i), x.t, x.zusatz && h("span", {}, x.zusatz))));
+  document.body.append(m); const r = knopf.getBoundingClientRect(), g = m.getBoundingClientRect();
+  m.style.left = Math.max(8, Math.min(r.left, innerWidth - g.width - 8)) + "px"; m.style.top = (r.bottom + g.height + 8 < innerHeight ? r.bottom + 4 : Math.max(8, r.top - g.height - 8)) + "px";
+  knopf.setAttribute("aria-expanded", "true"); m.children[Math.max(0, eintraege.findIndex((x) => x.an))].focus();
+  setTimeout(() => { addEventListener("pointerdown", zu, true); addEventListener("keydown", zu); });
 }
 export function frage(o) {
   return new Promise((ok) => {
@@ -46,7 +51,6 @@ export function frage(o) {
     form.append(h("div", { class: "unten" }, o.knoepfe.map((k) => h("button", { type: "button", class: "knopf" + (k.voll ? " voll" : "") + (k.rot ? " rot" : ""), onclick: () => { if (k.pruefe && !k.pruefe()) return; zu(k.w); } }, k.t))));
     form.addEventListener("submit", (e) => { e.preventDefault(); form.querySelector(".knopf.voll")?.click(); });
     d.addEventListener("cancel", (e) => { e.preventDefault(); zu(null); });
-    if (o.lugt) d.append(h("div", { class: "lugt" }, zeichen(92, "schaut")));
     d.append(form); document.body.append(d); d.showModal();
     if (!o.fokus) form.querySelector(".knopf.voll")?.focus();
   });

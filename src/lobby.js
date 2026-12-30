@@ -32,6 +32,9 @@ export function woche(ts = Date.now()) {
   return "w" + d.toISOString().slice(0, 10);
 }
 
+// Die Nummer, unter der jemand für andere zu sehen ist: neben seinen Antworten und ohne Namen auch in der Rangliste.
+const nummer = (uid) => parseInt(uid.slice(0, 4), 16) % 9000 + 1000;
+
 export class Lobby extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
@@ -78,6 +81,8 @@ export class Lobby extends DurableObject {
       CREATE INDEX IF NOT EXISTS frage_von ON frage(von);
       CREATE TABLE IF NOT EXISTS zahl(tag TEXT, k TEXT, n INT, PRIMARY KEY(tag,k)) WITHOUT ROWID;
     `);
+    // Spalten, die später dazugekommen sind
+    if (!this.sql.exec("SELECT 1 FROM pragma_table_info('frage') WHERE name='nr'").toArray().length) this.sql.exec("ALTER TABLE frage ADD COLUMN nr INT");
   }
 
   // Offene Fragen überstehen einen Neustart. Wer gerade daran saß, ist danach nicht mehr bekannt, deshalb warten sie wieder.
@@ -212,7 +217,7 @@ export class Lobby extends DurableObject {
     this.sende(ws, this.ich(u));
     for (const r of this.sql.exec("SELECT * FROM frage WHERE von=? AND status='fertig' ORDER BY ats", u.id).toArray()) this.liefere(ws, this.antwortVon(r));
     const offen = [];
-    for (const q of this.fragen.values()) if (q.von === u.id) offen.push([q.id, q.status === "wartet" ? "wartet" : "denkt", q.cid, this.imDienst(q), q.text]);
+    for (const q of this.fragen.values()) if (q.von === u.id) offen.push([q.id, q.status === "wartet" ? "wartet" : "denkt", q.cid, this.imDienst(q), q.text, q.ki ? nummer(q.ki) : 0]);
     this.sende(ws, { t: "offen", q: offen }); // zuletzt: Danach schickt der Browser, was sich ohne Verbindung angesammelt hat
     const z = this.sql.exec("SELECT qid FROM zurueck WHERE uid=?", u.id).toArray().map((x) => x.qid);
     if (z.length) { this.sende(ws, { t: "zurueck", q: z }); this.sql.exec("DELETE FROM zurueck WHERE uid=?", u.id); }
@@ -365,7 +370,7 @@ export class Lobby extends DurableObject {
   gib(q, ws, v) {
     v.job = q.id; q.ki = v.uid; q.kiWs = ws; q.status = "denkt"; q.seit = Date.now(); q.frist = Date.now() + q.sek * 1000 + 4000;
     this.sende(ws, { t: "job", qid: q.id, modus: q.modus, text: q.text, vor: q.vor, sek: q.sek, uebung: !!q.uebung });
-    if (!q.uebung) this.anAlle(q.von, { t: "stand", qid: q.id, s: "denkt" });
+    if (!q.uebung) this.anAlle(q.von, { t: "stand", qid: q.id, s: "denkt", nr: nummer(v.uid) });
   }
 
   // Mit "nie" bekommt diese Person die Frage nicht noch einmal, sonst erst nach zehn Minuten wieder.
@@ -436,9 +441,9 @@ export class Lobby extends DurableObject {
     if (q.gratis) this.setze(f, { gratis: 0 }); else this.setze(f, { credits: Math.max(0, f.credits - q.preis) });
     this.lohn(u, q.modus, 1);
     // Immer erst ablegen: Ein gesperrtes Handy wirkt noch verbunden, bekommt aber nichts mehr. Gelöscht wird, wenn der Browser den Empfang meldet.
-    this.sql.exec("UPDATE frage SET status='fertig', text='', vorfrage='', vorantwort='', antwort=?, mime=?, datei=?, ats=?, dauer=?, tok=?, name=? WHERE id=?",
-      text, mime, datei, jetzt, sek, tok, u.nick, q.id);
-    const a = this.antwortVon({ id: q.id, cid: q.cid, modus: q.modus, antwort: text, mime, dauer: sek, tok, name: u.nick, datei });
+    this.sql.exec("UPDATE frage SET status='fertig', text='', vorfrage='', vorantwort='', antwort=?, mime=?, datei=?, ats=?, dauer=?, tok=?, name=?, nr=? WHERE id=?",
+      text, mime, datei, jetzt, sek, tok, u.nick, nummer(u.id), q.id);
+    const a = this.antwortVon({ id: q.id, cid: q.cid, modus: q.modus, antwort: text, mime, dauer: sek, tok, name: u.nick, nr: nummer(u.id), datei });
     for (const s of this.sockets(q.von)) this.liefere(s, a);
     this.zaehl("antworten"); this.zaehl("antwortzeit", sek); this.zaehl("wartezeit", Math.round((q.seit - q.neu) / 1000));
     const los = !u.gratis && Math.random() < 0.08;
@@ -446,7 +451,7 @@ export class Lobby extends DurableObject {
     this.sende(ws, { t: "bezahlt", qid: q.id, tok, text, gratis: los });
     this.meld(f); this.meld(u);
   }
-  antwortVon(r) { return { kopf: { t: "antwort", qid: r.id, cid: r.cid, modus: r.modus, text: r.antwort, mime: r.mime, sek: r.dauer, tok: r.tok, name: r.name }, datei: r.datei }; }
+  antwortVon(r) { return { kopf: { t: "antwort", qid: r.id, cid: r.cid, modus: r.modus, text: r.antwort, mime: r.mime, sek: r.dauer, tok: r.tok, name: r.name, nr: r.nr }, datei: r.datei }; }
   liefere(ws, a) { a.datei ? this.sendeDatei(ws, a.kopf, a.datei) : this.sende(ws, a.kopf); }
   echt(d, mime) {
     if (mime === "image/png") return d[0] === 0x89 && d[1] === 0x50 && d[2] === 0x4e && d[3] === 0x47;
@@ -663,7 +668,7 @@ export class Lobby extends DurableObject {
       if (!r) { this.sende(ws, { t: "stand", qid: "n" + id, s: "weg" }); continue; }
       if (r.status !== "fertig") continue;
       const tok = await this.beleg({ q: r.id, f: r.von, k: r.an, m: r.modus, t: r.ats, h: await this.abdruck(r.frage, r.antwort, r.datei) });
-      this.liefere(ws, { kopf: { t: "antwort", qid: "n" + r.id, modus: r.modus, text: r.antwort, mime: r.mime, sek: 0, tok, name: this.konto(r.an)?.nick || "" }, datei: r.datei });
+      this.liefere(ws, { kopf: { t: "antwort", qid: "n" + r.id, modus: r.modus, text: r.antwort, mime: r.mime, sek: 0, tok, name: this.konto(r.an)?.nick || "", nr: nummer(r.an) }, datei: r.datei });
     }
   }
 
@@ -744,7 +749,7 @@ export class Lobby extends DurableObject {
     const i = v.uid ? c.l.findIndex((x) => x.uid === v.uid) : -1;
     this.sende(ws, {
       t: "rang", p: m.p, m: k,
-      l: c.l.slice(0, 50).map((x) => ({ n: x.n, nick: x.nick, nr: parseInt(x.uid.slice(0, 4), 16) % 9000 + 1000, ich: x.uid === v.uid })),
+      l: c.l.slice(0, 50).map((x) => ({ n: x.n, nick: x.nick, nr: nummer(x.uid), ich: x.uid === v.uid })),
       ich: i >= 0 ? { platz: i + 1, n: c.l[i].n } : null,
     });
   }
