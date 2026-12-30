@@ -30,7 +30,7 @@ git push -u origin main
 
 Auf GitHub `public/einstellungen.js` öffnen, auf den Stift klicken und unter `BETREIBER` Name, Anschrift und E-Mail eintragen. **Commit changes**. Daraus entstehen Impressum und Datenschutzerklärung.
 
-In derselben Datei schaltest du Bild, Zeichnung und Stimme an oder aus und änderst Startguthaben, Preise und Denkzeiten.
+In derselben Datei schaltest du Bild, Zeichnung und Stimme an oder aus und änderst Startguthaben, Preise, Denkzeiten und die Mehrzeit beim Zeichnen.
 
 ## 3. Bei Cloudflare starten
 
@@ -87,6 +87,7 @@ Die Seite läuft unter http://localhost:8787. Für die Verwaltung eine Datei `.d
 | `public/einstellungen.js` | Name, Domain, Impressum, Funktionen, Preise |
 | `public/fragen.js` | Zufalls- und Übungsfragen |
 | `public/app.js`, `app.css`, `index.html` | Oberfläche |
+| `public/malen.js`, `leinwand.js` | Malfenster mit Profi-Modus, Zeichenfläche mit Zoom, Stiftdruck und Ebenen |
 | `public/paket.js`, `paket/` | Das Paket, in dem eine neue Antwort ankommt |
 | `public/teilbild.js` | Bild zum Teilen für WhatsApp und Instagram |
 | `src/lobby.js` | Vermittlung, Credits, Rangliste, Meldungen |

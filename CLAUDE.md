@@ -44,6 +44,13 @@ npm run dev      # http://localhost:8787
 
 **Paket.** Kommt eine Antwort an, während ihr Chat nicht offen ist, zeigt `melde()` in `app.js` das Paket aus `public/paket.js`. `stand(t)` rechnet die Winkel als CSS-Variablen aus, Maße und Aussehen stehen in `app.css` unter „Paket“. Läuft gerade eine Aufgabe oder tippt jemand, gibt es stattdessen einen kurzen Hinweis. Wer weniger Bewegung eingestellt hat, sieht das Paket gleich offen.
 
+**Malen.** `public/leinwand.js` ist die Zeichenfläche: Striche, Zoom, Gesten, Stiftdruck, Ebenen und Verlauf, ohne Knöpfe. `public/malen.js` baut darum die einfache Ansicht und den Profi-Modus (`.profi`, im Vollbild am `body`). Beide zeigen dasselbe Element `m.el`, es wandert beim Umschalten nur hin und her.
+
+- Der Profi-Modus legt einen Eintrag in den Browser-Verlauf, damit der Zurück-Wisch nur ihn schließt und nicht die Zeichnung verwirft.
+- Wer das Malfenster entfernt, muss `abbau()` aufrufen. Sonst bleibt der Profi-Modus stehen und der Speicher der Canvas belegt, was iPads schnell übel nehmen.
+- „+ 3 Minuten“ gibt es einmal pro Zeichnung (`MEHRZEIT`, `m_mehrzeit()`), der Fragende sieht es. Ist die Zeit um, schickt `zeitUm()` in `app.js` die Zeichnung von selbst ab oder meldet mit `zeitum` ein leeres Blatt. `q.frist` ist bei Zeichnungen deshalb 20 Sekunden länger als die Uhr.
+- `--h` ist die sichtbare Höhe mal Zoomstufe. Ohne den Faktor schrumpft das Malfenster, sobald jemand die Seite mit zwei Fingern vergrößert.
+
 **Teilen.** `public/teilbild.js` zeichnet Frage und Antwort im Browser auf ein Bild. Eine öffentliche Seite (`/s/…`) entsteht nur, wenn jemand ausdrücklich den Link wählt.
 
 **Gemeinsame Dateien.** `einstellungen.js`, `fragen.js` und `krise.js` in `public/` nutzen Server und Browser. Sie dürfen weder DOM noch Worker-APIs verwenden und sind öffentlich abrufbar.

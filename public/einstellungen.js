@@ -28,6 +28,9 @@ export const MINDESTALTER = 16;
 // Preise in Credits.
 export const PREISE = { text: 1, image: 2, voice: 2, draw: 3 };
 
+// So viele Sekunden kann man sich im Profi-Modus einmal pro Zeichnung dazunehmen. 0 schaltet es ab.
+export const MEHRZEIT = 180;
+
 // So viele Credits bekommt jedes neue Konto. 10 reichen, um alles einmal auszuprobieren: jede Antwortart, einen Super-Like und eine Nachfrage.
 export const STARTCREDITS = 10;
 

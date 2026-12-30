@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
-import { FUNKTIONEN, PREISE, STARTCREDITS, DENKZEIT, MINDESTALTER } from "../public/einstellungen.js";
+import { FUNKTIONEN, PREISE, STARTCREDITS, DENKZEIT, MEHRZEIT, MINDESTALTER } from "../public/einstellungen.js";
 import { FRAGEN } from "../public/fragen.js";
 import { klingtNachKrise } from "../public/krise.js";
 
@@ -217,7 +217,7 @@ export class Lobby extends DurableObject {
     this.sende(ws, this.ich(u));
     for (const r of this.sql.exec("SELECT * FROM frage WHERE von=? AND status='fertig' ORDER BY ats", u.id).toArray()) this.liefere(ws, this.antwortVon(r));
     const offen = [];
-    for (const q of this.fragen.values()) if (q.von === u.id) offen.push([q.id, q.status === "wartet" ? "wartet" : "denkt", q.cid, this.imDienst(q), q.text, q.ki ? nummer(q.ki) : 0]);
+    for (const q of this.fragen.values()) if (q.von === u.id) offen.push([q.id, q.status === "wartet" ? "wartet" : "denkt", q.cid, this.imDienst(q), q.text, q.ki ? nummer(q.ki) : 0, !!q.mehr]);
     this.sende(ws, { t: "offen", q: offen }); // zuletzt: Danach schickt der Browser, was sich ohne Verbindung angesammelt hat
     const z = this.sql.exec("SELECT qid FROM zurueck WHERE uid=?", u.id).toArray().map((x) => x.qid);
     if (z.length) { this.sende(ws, { t: "zurueck", q: z }); this.sql.exec("DELETE FROM zurueck WHERE uid=?", u.id); }
@@ -368,7 +368,8 @@ export class Lobby extends DurableObject {
     }
   }
   gib(q, ws, v) {
-    v.job = q.id; q.ki = v.uid; q.kiWs = ws; q.status = "denkt"; q.seit = Date.now(); q.frist = Date.now() + q.sek * 1000 + 4000;
+    v.job = q.id; q.ki = v.uid; q.kiWs = ws; q.status = "denkt"; q.seit = Date.now(); q.mehr = false;
+    q.frist = Date.now() + q.sek * 1000 + (q.modus === "draw" ? 20000 : 4000); // Eine Zeichnung schickt der Browser bei Zeitablauf von selbst ab, das Hochladen braucht etwas
     this.sende(ws, { t: "job", qid: q.id, modus: q.modus, text: q.text, vor: q.vor, sek: q.sek, uebung: !!q.uebung });
     if (!q.uebung) this.anAlle(q.von, { t: "stand", qid: q.id, s: "denkt", nr: nummer(v.uid) });
   }
@@ -380,7 +381,7 @@ export class Lobby extends DurableObject {
     const v = this.verb.get(q.kiWs);
     if (v) { v.job = null; v.frei = Date.now(); if (verpasst) v.fehl++; }
     if (q.uebung) { this.fragen.delete(qid); return; }
-    q.nicht.set(uid, nie ? Infinity : Date.now() + 10 * MIN); q.status = "wartet"; q.ki = null; q.kiWs = null; q.frist = 0;
+    q.nicht.set(uid, nie ? Infinity : Date.now() + 10 * MIN); q.status = "wartet"; q.ki = null; q.kiWs = null; q.frist = 0; q.mehr = false;
     this.anAlle(q.von, { t: "stand", qid, s: "wartet", dienst: this.imDienst(q) });
     this.verteile();
   }
@@ -412,6 +413,23 @@ export class Lobby extends DurableObject {
     this.verteile();
   }
   m_skip(ws, v, u, m) { if (v.job && v.job === m.qid) { v.fehl = 0; this.jobZurueck(v.job, v.uid, false, true); } }
+
+  // Einmal pro Zeichnung gibt es mehr Zeit. Der Fragende erfährt davon.
+  m_mehrzeit(ws, v, u, m) {
+    const q = this.fragen.get(m.qid);
+    if (!MEHRZEIT || !q || v.job !== q.id || q.modus !== "draw" || q.mehr || !q.frist) return;
+    q.mehr = true; q.frist += MEHRZEIT * 1000;
+    this.sende(ws, { t: "mehrzeit", qid: q.id, sek: MEHRZEIT });
+    if (!q.uebung) this.anAlle(q.von, { t: "stand", qid: q.id, s: "denkt", nr: nummer(v.uid), mehr: true });
+  }
+  // Der Browser meldet, dass die Zeit um ist und nichts auf dem Blatt steht. Dann muss niemand auf die Reserve in q.frist warten.
+  m_zeitum(ws, v, u, m) { const q = this.fragen.get(m.qid); if (q && v.job === q.id) this.zuspaet(q); }
+  zuspaet(q) {
+    const ws = q.kiWs, v = this.verb.get(ws);
+    this.sende(ws, { t: "job_ende", qid: q.id, g: "zeit" });
+    this.jobZurueck(q.id, q.ki, true);
+    if (v && v.fehl >= 2) { v.dienst = null; v.job = null; this.merke(ws); this.sende(ws, { t: "dienst", an: false, g: "schlaf" }); }
+  }
 
   async m_antwort(ws, v, u, m) {
     const q = this.fragen.get(m.qid);
@@ -683,12 +701,7 @@ export class Lobby extends DurableObject {
   tick() {
     const t = Date.now();
     for (const q of [...this.fragen.values()]) {
-      if (q.frist && t > q.frist) {
-        const ws = q.kiWs, v = this.verb.get(ws);
-        this.sende(ws, { t: "job_ende", qid: q.id, g: "zeit" });
-        this.jobZurueck(q.id, q.ki, true);
-        if (v && v.fehl >= 2) { v.dienst = null; v.job = null; this.merke(ws); this.sende(ws, { t: "dienst", an: false, g: "schlaf" }); }
-      }
+      if (q.frist && t > q.frist) this.zuspaet(q);
       if (q.status === "wartet" && t - q.neu > WARTEN_MAX) this.frageEnde(q, "keiner");
     }
     this.verteile();

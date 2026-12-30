@@ -29,7 +29,7 @@ document.querySelectorAll("[data-m]").forEach((b) => { if (!AN[b.dataset.m]) b.h
 let ich = null, konto = weiss("konto", null), ws = null, versuch = 0, wartend = [], ersterGruss = true;
 let bereit = false; // erst wahr, wenn der Server nach dem Verbinden seinen Stand geschickt hat ("offen")
 let chats = [], chat = null, arbeit = [], ansicht = "chat";
-let modus = "text", denk = 1, nachfrage = null;
+let modus = "text", denk = 1, nachfrage = null, nfFeld = null; // nfFeld: Antwort auf eine Nachfrage, die gerade entsteht
 let dienst = false, modi = weiss("modi", ["text"]).filter((m) => AN[m]), job = null, jobUhr = null, regelnOk = weiss("regeln", false);
 if (!modi.length) modi = ["text"];
 let ton = weiss("ton", true), installieren = null, briefe = null, sperren = null, rang = { p: "woche", m: "", d: null };
@@ -76,7 +76,7 @@ const EMPFANG = {
     for (const { c, e } of offene()) {
       if (e.qid?.[0] === "n") continue;
       const q = m.q.find(([id, , cid]) => (e.qid ? id === e.qid : e.cid && cid === e.cid));
-      if (q) { if (!e.qid) { e.qid = q[0]; vorher(c, e).text = q[4]; } e.s = q[1]; e.dienst = q[3]; e.nr = q[5]; if (e.s === "denkt") e.seit ??= Date.now(); sichere(c); }
+      if (q) { if (!e.qid) { e.qid = q[0]; vorher(c, e).text = q[4]; } e.s = q[1]; e.dienst = q[3]; e.nr = q[5]; e.mehr = q[6]; if (e.s === "denkt") e.seit ??= Date.now(); sichere(c); }
       else if (e.qid || !wartend.some(([o]) => o.cid === e.cid)) ueber(c, e, e.qid && Date.now() - e.ab > 23 * 36e5 ? "keiner" : "weg");
     }
     bereit = true; const w = wartend; wartend = []; w.forEach(([o, d]) => sende(o, d));
@@ -95,7 +95,7 @@ const EMPFANG = {
   },
   stand(m) {
     const f = finde(m.qid); if (!f) return;
-    if (m.s === "wartet" || m.s === "denkt") { f.e.s = m.s; f.e.dienst = m.dienst; f.e.nr = m.nr; if (m.s !== "wartet") { f.e.seit = Date.now(); vorladen(); } }
+    if (m.s === "wartet" || m.s === "denkt") { f.e.s = m.s; f.e.dienst = m.dienst; f.e.nr = m.nr; f.e.mehr = !!m.mehr; if (m.s !== "wartet" && !m.mehr) { f.e.seit = Date.now(); vorladen(); } }
     else ueber(f.c, f.e, m.s);
     verlauf();
   },
@@ -124,8 +124,12 @@ const EMPFANG = {
     jobEnde(null); paketWeg(); job = { ...m, bis: Date.now() + m.sek * 1000 };
     if (ton) klingel();
     if (document.hidden) document.title = "Neue Frage!";
-    if (ansicht === "arbeit") { zeige(); $("#v-seite").scrollTop = 0; } else job.toast = toast("Neue Frage für dich.", "Öffnen", () => (location.hash = "#/arbeit"), m.sek * 1000);
+    if (ansicht === "arbeit") { zeige(); $("#v-seite").scrollTop = 0; } else {
+      job.toast = toast("Neue Frage für dich.", "Öffnen", () => (location.hash = "#/arbeit"), m.sek * 1000);
+      jobUhr = setInterval(() => job && Date.now() > job.bis && zeitUm(job), 1000); // jobSeite() stellt später ihre eigene Uhr
+    }
   },
+  mehrzeit(m) { if (job?.qid !== m.qid) return; job.bis += m.sek * 1000; job.sek += m.sek; job.mehr = true; toast(`${Math.round(m.sek / 60)} Minuten mehr.${job.uebung ? "" : " Die andere Person sieht, dass du dir Zeit nimmst."}`); },
   job_ende(m) {
     if (!job || job.qid !== m.qid) return;
     const T = { zeit: "Die Zeit ist um.", abgebrochen: "Die Frage wurde zurückgezogen.", echt: "Eine echte Frage ist da.", weg: "Der Fragende ist nicht mehr da.", keiner: null, gesperrt: null, gemeldet: null, pause: null };
@@ -154,7 +158,7 @@ const EMPFANG = {
   rang(m) { rang.d = m; if (ansicht === "rangliste") zeige(); },
   einspruch_ok() { toast("Dein Einspruch ist beim Betreiber."); sende({ t: "post" }); },
   geloescht() { konto = null; merk("konto"); ich = null; dienst = false; jobEnde(null); briefe = sperren = null; zeige(); },
-  fehler(m) { neinSagen(m.c); if (job?.sendet) { job.sendet = false; zeige(); } },
+  fehler(m) { neinSagen(m.c); if (job?.sendet) { job.sendet = false; job.feld?.sendet?.(false); zeige(); } if (nfFeld?.weg) nfFeld.wieder(); },
 };
 function empfang(m) { try { EMPFANG[m.t]?.(m); } catch (e) { console.error(m.t, e); } }
 
@@ -265,7 +269,7 @@ async function kopiere(t, k) { try { await navigator.clipboard.writeText(t); toa
 let neue = [], sammelt = 0;
 const sichtbar = () => new Promise((ok) => { if (!document.hidden) return ok(); const f = () => { if (document.hidden) return; document.removeEventListener("visibilitychange", f); ok(); }; document.addEventListener("visibilitychange", f); });
 // Nicht dazwischenfunken, wenn die Uhr läuft, ein Dialog offen ist oder jemand gerade schreibt. Dann reicht ein kleiner Hinweis.
-const beschaeftigt = () => !!job || !!document.querySelector("dialog[open]:not(.fliegt)") || !!(document.activeElement?.matches("textarea,input:not([type=checkbox])") && document.activeElement.value);
+const beschaeftigt = () => !!job || !!document.querySelector(".profi") || !!document.querySelector("dialog[open]:not(.fliegt)") || !!(document.activeElement?.matches("textarea,input:not([type=checkbox])") && document.activeElement.value);
 function melde(c, e) {
   neue.push({ c, e }); clearTimeout(sammelt);
   sammelt = setTimeout(async () => { // Nach dem Verbinden können mehrere auf einmal kommen. Es gibt trotzdem nur ein Paket.
@@ -429,6 +433,7 @@ function karte(e) {
 function laufText(e) {
   if (e.s !== "denkt") return e.dienst === 0 ? `Wartet auf eine freie ${N}` : `Sucht eine freie ${N}`;
   const s = Math.max(0, Math.round((Date.now() - (e.seit || e.ab)) / 1000)), l = DENKT[e.modus] || DENKT.text, t = l[Math.floor(s / 7) % l.length];
+  if (e.mehr && e.nr) return `nimmt sich mehr Zeit für deine Zeichnung … ${s} s`;
   return `${e.nr ? t[0].toLowerCase() + t.slice(1) : t} … ${s} s`;
 }
 setInterval(() => { document.querySelectorAll("[data-lauf]").forEach((p) => { const f = finde(p.dataset.lauf); if (f) p.textContent = laufText(f.e); }); }, 1000);
@@ -453,10 +458,10 @@ function jobEnde(t) {
   job.toast?.remove(); job.abbau?.();
   job = null; document.title = TITEL; if (t) toast(t);
 }
-// Antwortfeld je nach Modus. Liefert { el, hole(), abbau() }
-function antwortfeld(m, bereitCb) {
+// Antwortfeld je nach Modus. Liefert { el, hole(), abbau() }. zumMalen: Wunsch, Senden und Uhr für das Malfenster
+function antwortfeld(m, bereitCb, zumMalen) {
   if (m === "text") { const t = h("textarea", { class: "antwortfeld", maxlength: 2000, placeholder: "Antworte wie eine KI", "aria-label": "Deine Antwort" }); t.addEventListener("input", () => bereitCb(!!t.value.trim())); return { el: t, fokus: () => t.focus(), hole: async () => ({ o: { text: t.value.trim() } }) }; }
-  if (m === "draw") { const b = brett(); b.addEventListener("pointerup", () => setTimeout(() => bereitCb(!b.leer()))); b.addEventListener("click", () => bereitCb(!b.leer())); return { el: b, hole: async () => { const { d, jpg } = await b.datei(); return { o: { text: "", jpg }, d }; } }; }
+  if (m === "draw") { const b = brett({ ...zumMalen, geaendert: bereitCb }); return { el: b, takt: b.takt, sendet: b.sendet, abschliessen: b.abschliessen, abbau: b.abbau, hole: async () => { const { d, jpg } = await b.datei(); return { o: { text: "", jpg }, d }; } }; }
   if (m === "image") {
     let d = null; const v = h("div"), i = h("input", { type: "file", accept: "image/*", hidden: true });
     i.addEventListener("change", async () => { if (!i.files[0]) return; try { d = await kleiner(i.files[0]); v.replaceChildren(h("img", { class: "vorschau", alt: "Vorschau", src: URL.createObjectURL(new Blob([d], { type: "image/jpeg" })) })); bereitCb(true); } catch { neinSagen("datei"); } i.value = ""; });
@@ -485,11 +490,13 @@ const vorigesBild = (v) => v && (v.f || v.a) && h("div", { class: "vorher", titl
 function jobSeite() {
   const j = job, kurz = j.modus === "text", s = h("div", { class: "spalte auftrag" + (j.modus === "draw" ? " malt" : "") });
   const sb = h("button", { class: kurz ? "rund" : "knopf voll", id: "jobsenden", "aria-label": kurz ? "Antwort senden" : null }, kurz ? ikon("hoch") : j.sendet ? "Sendet …" : "Senden");
-  j.feld ??= antwortfeld(j.modus, (ok) => { j.kann = ok; const b = $("#jobsenden"); if (b) b.disabled = !ok || j.sendet; }); j.abbau = j.feld.abbau; sb.disabled = !j.kann || j.sendet;
-  sb.addEventListener("click", async () => { if (j.sendet) return; j.sendet = true; sb.disabled = true; if (!kurz) sb.textContent = "Sendet …"; const { o, d } = await j.feld.hole(); j.datei = d; sende({ t: "antwort", qid: j.qid, ...o }, d); });
+  j.schicke ??= async () => { if (j.sendet || !j.kann) return; j.sendet = true; const b = $("#jobsenden"); if (b) { b.disabled = true; if (!kurz) b.textContent = "Sendet …"; } j.feld.sendet?.(true); const r = await j.feld.hole().catch(() => null); if (job !== j) return; if (!r) { j.sendet = false; j.feld.sendet?.(false); neinSagen("datei"); return zeige(); } j.datei = r.d; sende({ t: "antwort", qid: j.qid, ...r.o }, r.d); };
+  j.feld ??= antwortfeld(j.modus, (ok) => { j.kann = ok; const b = $("#jobsenden"); if (b) b.disabled = !ok || j.sendet; }, { frage: j.text, schicken: () => j.schicke(), mehrzeit: () => { j.bittet = Date.now(); sende({ t: "mehrzeit", qid: j.qid }); } }); j.abbau = j.feld.abbau; sb.disabled = !j.kann || j.sendet;
+  sb.addEventListener("click", () => j.schicke());
   const knoepfe = [h("button", { class: "wz", onclick: () => { sende({ t: "skip", qid: j.qid }); jobEnde(null); zeige(); } }, "Überspringen"), !j.uebung && h("button", { class: "wz", onclick: async () => { const q = j.qid; if (await melden({ qid: q, seite: "frage" })) { jobEnde(null); zeige(); } } }, "Melden"), sb];
-  s.append(h("p", { class: "anweisung" }, j.uebung ? "Übungsfrage von uns, gerade fragt niemand. Unter 3 Credits gibt es trotzdem einen." : { text: "Jemand fragt dich", draw: "Jemand wünscht sich eine Zeichnung", image: "Jemand wünscht sich ein Bild", voice: "Jemand wünscht sich eine Sprachnachricht" }[j.modus]),
-    vorigesBild(j.vor) || "", h("h1", { class: "frage" }, j.text), uhr(j),
+  const kopf = [h("p", { class: "anweisung" }, j.uebung ? "Übungsfrage von uns, gerade fragt niemand. Unter 3 Credits gibt es trotzdem einen." : { text: "Jemand fragt dich", draw: "Jemand wünscht sich eine Zeichnung", image: "Jemand wünscht sich ein Bild", voice: "Jemand wünscht sich eine Sprachnachricht" }[j.modus]),
+    vorigesBild(j.vor) || "", h("h1", { class: "frage" }, j.text), uhr(j)];
+  s.append(...(j.modus === "draw" ? [h("div", { class: "malkopf" }, kopf)] : kopf),
     ...(kurz ? [h("div", { class: "kasten" }, j.feld.el, h("div", { class: "werkzeuge" }, knoepfe))] : [j.feld.el, h("div", { class: "unten" }, knoepfe)]),
     h("p", { class: "klein feierabend" }, j.uebung ? "" : "Für diese Antwort bekommst du 1 Credit. ", h("button", { class: "leicht", onclick: () => sende({ t: "dienst", an: false }) }, "Feierabend machen")));
   s.addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) sb.click(); });
@@ -498,8 +505,14 @@ function jobSeite() {
 }
 function uhr(j) {
   const b = h("b", {}), i = h("i", {}), u = h("div", { class: "uhr", role: "timer", "aria-label": "Verbleibende Zeit" }, h("div", { class: "balken" }, i), b);
-  const t = () => { const r = Math.max(0, (j.bis - Date.now()) / 1000), n = Math.ceil(r); b.textContent = `Noch ${n} ${n === 1 ? "Sekunde" : "Sekunden"}`; i.style.width = `${(r / j.sek) * 100}%`; u.classList.toggle("knapp", r <= 10); };
+  const t = () => { const r = Math.max(0, (j.bis - Date.now()) / 1000), n = Math.ceil(r); b.textContent = `Noch ${n} ${n === 1 ? "Sekunde" : "Sekunden"}`; i.style.width = `${(r / j.sek) * 100}%`; u.classList.toggle("knapp", r <= 10); j.feld?.takt?.(r, j); if (!r) zeitUm(j); };
   clearInterval(jobUhr); t(); jobUhr = setInterval(t, 200); return u;
+}
+// Eine angefangene Zeichnung geht nicht verloren, wenn die Zeit um ist: Sie wird so abgeschickt, wie sie ist.
+function zeitUm(j) {
+  if (j.modus !== "draw" || j.um || j.sendet || Date.now() - j.bittet < 3000) return; j.um = true; j.feld?.abschliessen(); // bittet: Mehr Zeit ist gerade unterwegs
+  if (!j.kann) return sende({ t: "zeitum", qid: j.qid });
+  toast("Die Zeit ist um. Deine Zeichnung wird abgeschickt."); j.schicke();
 }
 function pauseKasten() {
   if (!ich?.pause) return null;
@@ -575,9 +588,10 @@ function brief(li, b, d) {
     if (d.status !== "offen") return t(d.status === "fertig" ? "Du hast diese Nachfrage beantwortet: " : "Diese Nachfrage gibt es nicht mehr.", d.frage || "");
     t(h("strong", {}, `Nachfrage an dich (${MODI[d.modus][0]})`)); li.append(vorigesBild({ f: d.vorfrage, a: d.vorantwort }) || "", h("p", { class: "zitat" }, d.frage));
     const k = h("div", { class: "reihe", style: "margin-bottom:8px" }, h("button", { class: "knopf voll", onclick: () => {
-      const sb = h("button", { class: "knopf voll", disabled: true }, "Senden"), f = antwortfeld(d.modus, (ok) => (sb.disabled = !ok));
-      const box = h("div", { class: "nf-offen", style: "margin-bottom:10px" }, f.el, h("div", { class: "unten" }, h("button", { class: "knopf", onclick: () => { f.abbau?.(); box.remove(); k.hidden = false; } }, "Abbrechen"), sb));
-      sb.onclick = async () => { sb.disabled = true; const { o, d: datei } = await f.hole(); box.classList.remove("nf-offen"); sende({ t: "nf_antwort", id: d.id, ...o }, datei); }; k.hidden = true; k.after(box); f.fokus?.();
+      const sb = h("button", { class: "knopf voll", disabled: true }, "Senden"), f = antwortfeld(d.modus, (ok) => (sb.disabled = !ok), { frage: d.frage, schicken: () => sb.click() });
+      const box = h("div", { class: "nf-offen", style: "margin-bottom:10px" }, f.el, h("div", { class: "unten" }, h("button", { class: "knopf", onclick: () => { f.abbau?.(); nfFeld = null; box.remove(); k.hidden = false; } }, "Abbrechen"), sb));
+      const mein = nfFeld = { box, ende: () => f.abbau?.(), weg: false, wieder: () => { mein.weg = false; sb.disabled = false; f.sendet?.(false); box.classList.add("nf-offen"); } };
+      sb.onclick = async () => { sb.disabled = true; f.sendet?.(true); const r = await f.hole().catch(() => null); if (!box.isConnected) return; if (!r) { mein.wieder(); return neinSagen("datei"); } mein.weg = true; box.classList.remove("nf-offen"); sende({ t: "nf_antwort", id: d.id, ...r.o }, r.d); }; k.hidden = true; k.after(box); f.fokus?.();
     } }, "Antworten"), h("button", { class: "knopf", onclick: () => sende({ t: "nf_antwort", id: d.id, nein: true }) }, "Ablehnen"),
       h("button", { class: "leicht", onclick: async () => { if (await melden({ nf: d.id, seite: "frage" })) sende({ t: "post" }); } }, "Melden"));
     li.append(k);
@@ -637,6 +651,7 @@ function zeige() {
   kopf(); seite();
   if (c) { $("#u-fragen").href = chat ? "#/chat/" + chat.id : "#/"; verlauf(); return; } // Der Umschalter führt zurück in das Gespräch, aus dem man kam
   const v = $("#v-seite"), y = v.scrollTop; v.replaceChildren({ arbeit: arbeitSeite, rangliste: rangSeite, mitteilungen: postSeite, einstellungen: einstSeite }[ansicht]()); v.scrollTop = y;
+  if (nfFeld && !nfFeld.box.isConnected) { nfFeld.ende(); nfFeld = null; }
 }
 function weg() {
   const [, a, id] = (location.hash || "#/").split("/"), alt = ansicht + (chat?.id || "");
@@ -652,8 +667,9 @@ addEventListener("hashchange", weg);
 // Bildschirmhöhe über der Tastatur, damit Eingabe und Senden-Knopf auf dem Handy sichtbar bleiben
 const vv = window.visualViewport;
 if (vv) {
-  const f = () => { document.documentElement.style.setProperty("--h", Math.round(vv.height) + "px"); if (vv.scale === 1 && scrollY) scrollTo(0, 0); };
-  let alt = vv.height; vv.addEventListener("resize", () => { const dran = untenDran(); f(); if (vv.height < alt - 80 && dran && chat) runter(); alt = vv.height; }); vv.addEventListener("scroll", f); f();
+  let ist = 0; const hoch = () => Math.round(vv.height * vv.scale); // mal scale, sonst schrumpft beim Reinzoomen die ganze Seite
+  const f = () => { const n = hoch(); if (Math.abs(n - ist) > 2) document.documentElement.style.setProperty("--h", (ist = n) + "px"); if (vv.scale === 1 && scrollY) scrollTo(0, 0); };
+  let alt = hoch(); vv.addEventListener("resize", () => { const dran = untenDran(), n = hoch(); f(); if (n < alt - 80 && dran && chat) runter(); alt = n; }); vv.addEventListener("scroll", f); f();
 }
 $("#menue").addEventListener("click", () => { const o = document.body.classList.toggle("offen"); $("#menue").setAttribute("aria-expanded", o); if (o) $("#leiste a").focus(); });
 $("#schleier").addEventListener("click", () => document.body.classList.remove("offen"));

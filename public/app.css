@@ -3,8 +3,8 @@
 @font-face{font-family:"Shantell Sans";src:url(/fonts/shantell.woff2) format("woff2");font-weight:800;font-display:swap}
 /* Gedruckt (--schrift) spricht die KI. Von Hand (--hand) steht nur „KI“ im Schriftzug und was auf dem Paket steht. */
 :root{color-scheme:light dark;--papier:#fefefd;--leiste:#f7f6f4;--blase:#f2f0ed;--feld:#fff;--tinte:#211d19;--leise:#69635b;--linie:#e4e1dc;--karton:#c1935a;--braun:#7d5426;--voll:#211d19;--aufvoll:#fff;--an:#fff;--alarm:#b3372b;--gut:#38704a;
---schatten:0 1px 2px rgb(33 29 25/.05),0 8px 24px rgb(33 29 25/.06);--schrift:Chivo,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--hand:"Shantell Sans","Comic Sans MS",cursive}
-@media (prefers-color-scheme:dark){:root{--papier:#1e1c1a;--leiste:#171614;--blase:#2f2c29;--feld:#272522;--tinte:#ece9e5;--leise:#aaa39b;--linie:#393531;--karton:#d3a56b;--braun:#dfb380;--voll:#ece9e5;--aufvoll:#1e1c1a;--an:#46423d;--alarm:#f08a7b;--gut:#8cc79b;--schatten:none}}
+--tisch:#dedbd6;--schatten:0 1px 2px rgb(33 29 25/.05),0 8px 24px rgb(33 29 25/.06);--schrift:Chivo,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--hand:"Shantell Sans","Comic Sans MS",cursive}
+@media (prefers-color-scheme:dark){:root{--papier:#1e1c1a;--leiste:#171614;--blase:#2f2c29;--feld:#272522;--tinte:#ece9e5;--leise:#aaa39b;--linie:#393531;--karton:#d3a56b;--braun:#dfb380;--voll:#ece9e5;--aufvoll:#1e1c1a;--an:#46423d;--alarm:#f08a7b;--gut:#8cc79b;--tisch:#121110;--schatten:none}}
 /* Die Schnittkante einer Wellpappe: unten am Eingabefeld, sonst nirgends */
 #eingabe-form::after,.kasten::after,.rahmen::after{content:"";display:block;height:9px;background:var(--karton);-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='9'%3E%3Cpath d='M0 1H12M0 8H12M0 7C3 7 3 2 6 2S9 7 12 7' fill='none' stroke='%23000' stroke-width='1.100'/%3E%3C/svg%3E") repeat-x 0 0/12px 9px;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='9'%3E%3Cpath d='M0 1H12M0 8H12M0 7C3 7 3 2 6 2S9 7 12 7' fill='none' stroke='%23000' stroke-width='1.100'/%3E%3C/svg%3E") repeat-x 0 0/12px 9px}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -186,16 +186,7 @@ audio{width:min(100%,400px);height:44px;display:block;margin:2px 0 10px}
 .antwortfeld:focus,.feld:focus{border-color:var(--leise)}
 .unten{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px;align-items:center}
 .unten .knopf.voll{margin-left:auto}
-.brett{display:flex;flex-direction:column;gap:10px;user-select:none;-webkit-user-select:none}
-.brett canvas{width:100%;max-width:clamp(300px,calc(var(--h,100dvh) - 400px),560px);aspect-ratio:1;background:#fff;border:1px solid var(--linie);border-radius:10px;touch-action:none;cursor:crosshair}
-.farben{display:flex;flex-wrap:wrap;gap:6px}
-.farben button{width:34px;height:34px;border-radius:50%;border:2px solid var(--papier);box-shadow:0 0 0 1px var(--linie);padding:0}
-.farben button[aria-pressed=true]{box-shadow:0 0 0 3px var(--karton)}
-.stifte{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
-.stifte button{border:1px solid transparent;background:none;height:38px;min-width:38px;border-radius:9px;display:grid;place-items:center;padding:0 6px}
-.stifte button[aria-pressed=true]{background:var(--blase);border-color:var(--karton)}
-.stifte i{display:block;border-radius:50%;background:var(--tinte)}
-.stifte .trenn{width:1px;height:24px;background:var(--linie);margin:0 6px}
+.brett{display:flex;flex-direction:column;gap:12px}
 .vorschau{max-width:min(100%,420px);max-height:44dvh;border-radius:10px;border:1px solid var(--linie);display:block}
 .liste{list-style:none;padding:0;margin:0}
 .liste li{border-top:1px solid var(--linie);padding:14px 0}
@@ -348,6 +339,96 @@ body.seite{padding:0 20px 40px}
   .pspaeter{left:calc((100vw - var(--B))/4);width:60px;margin-left:-30px;font-size:14px}
 }
 
+/* Malen: der Bogen, die einfache Ansicht und der Profi-Modus */
+.malbuehne{position:relative;overflow:hidden;background:var(--tisch);touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;cursor:crosshair;overscroll-behavior:none}
+.malbuehne.greift{cursor:grab}
+.brett,.profi{--rand:color-mix(in srgb,var(--tinte) 24%,transparent)}
+.bogen{position:absolute;left:0;top:0;transform-origin:0 0;background:#fff;isolation:isolate}
+.bogen.sanft{transition:transform .2s ease-out}
+.bogen canvas{position:absolute;inset:0;pointer-events:none}
+.ring{position:absolute;display:none;border-radius:50%;transform:translate(-50%,-50%);border:1px solid #fff;box-shadow:0 0 0 1px rgb(33 29 25/.6);pointer-events:none}
+.lupe{position:absolute;display:none;width:64px;height:64px;margin:-84px 0 0 -32px;border-radius:50%;border:4px solid #fff;box-shadow:0 0 0 1px rgb(33 29 25/.3),0 4px 14px rgb(33 29 25/.3);pointer-events:none}
+.malplatz{width:min(100%,max(290px,calc(var(--h,100dvh) - 440px)));aspect-ratio:1;margin-inline:auto}
+.malplatz .malbuehne{height:100%;border:1px solid var(--linie);border-radius:14px}
+.malkasten{display:grid;gap:10px}
+.farben{display:grid;grid-template-columns:repeat(12,1fr);gap:2px}
+.farbe{border:0;background:none;padding:0;height:42px;display:grid;place-items:center;border-radius:50%}
+.farbe i{width:30px;height:30px;border-radius:50%;background:var(--f);box-shadow:inset 0 0 0 1px var(--rand)}
+.farbe[aria-pressed=true] i{box-shadow:inset 0 0 0 1px var(--rand),0 0 0 2.5px var(--papier),0 0 0 4.5px var(--tinte)}
+.stifte{display:grid;grid-template-columns:repeat(8,1fr)}
+.stifte .ikon{width:100%;height:44px;border-radius:10px}.stifte .ikon i{border-radius:50%;background:currentColor}
+.stifte .ikon[aria-pressed=true]{background:var(--blase);box-shadow:inset 0 0 0 1px var(--linie)}
+.stifte .ikon:disabled,.profi .ikon:disabled{opacity:.32;background:none}
+.malt .uhr{margin:12px 0 14px}
+.malt .unten{flex-wrap:nowrap;gap:2px}.malt .unten .wz{padding-inline:7px}
+.profi{position:fixed;inset:0;z-index:40;background:var(--tisch);outline:0;touch-action:none;overscroll-behavior:none;user-select:none;-webkit-user-select:none;--schatten:0 1px 2px rgb(33 29 25/.06),0 8px 24px rgb(20 17 14/.16)}
+.profibuehne,.profibuehne .malbuehne{position:absolute;inset:0}
+.profi .ikon{width:46px;height:46px;border-radius:12px}
+.profi .ikon[aria-pressed=true]{background:var(--voll);color:var(--aufvoll)}
+.oben{position:absolute;inset:0 0 auto;height:calc(56px + env(safe-area-inset-top));padding:env(safe-area-inset-top) 10px 0;background:var(--papier);border-bottom:1px solid var(--linie);display:flex;align-items:center;gap:4px}
+.oben .wunsch{flex:1;min-width:0;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 10px}
+.oben .knopf{min-height:42px;margin-left:6px;min-width:92px}
+.flach{border:0;background:none;min-height:46px;padding:0 10px;color:var(--leise);border-radius:10px;display:inline-flex;align-items:center;gap:8px;white-space:nowrap}
+.uhrknopf{position:relative;overflow:hidden;border:0;border-radius:21px;background:var(--blase);height:42px;padding:0 14px;display:flex;align-items:center;gap:10px;font-size:15px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.uhrknopf i{position:absolute;left:0;bottom:0;height:3px;background:var(--karton)}.uhrknopf b{font-weight:600;min-width:2.4em}.uhrknopf span{color:var(--leise)}
+.uhrknopf:disabled{color:inherit;cursor:default}.uhrknopf:disabled span{display:none}.uhrknopf.knapp i{background:var(--alarm)}
+.mappe,.regal{position:absolute;background:var(--papier);border:1px solid var(--linie);border-radius:18px;box-shadow:var(--schatten);display:flex;padding:5px;gap:2px}
+.farbfeld i{width:30px;height:30px;border-radius:50%;background:var(--f);box-shadow:inset 0 0 0 1px var(--rand),0 0 0 2px var(--papier),0 0 0 3px color-mix(in srgb,var(--tinte) 30%,transparent)}
+.regler{position:relative;touch-action:none;cursor:pointer;flex:1;border-radius:12px;display:grid;place-items:center}
+.regler::before{content:"";position:absolute;background:var(--linie);border-radius:3px}
+.regler.aus{opacity:.3;pointer-events:none}
+.regler i{position:absolute;width:26px;height:26px;border-radius:50%;background:var(--an);border:1px solid color-mix(in srgb,var(--tinte) 26%,transparent);box-shadow:0 1px 4px rgb(33 29 25/.25);transform:translate(-50%,-50%)}
+.regler b{position:absolute;display:none;background:var(--voll);color:var(--aufvoll);border-radius:9px;padding:4px 10px;font-size:14px;font-weight:500;white-space:nowrap;z-index:2;font-variant-numeric:tabular-nums}
+.regler.zieht b{display:block}
+.regler svg{position:absolute;width:19px;height:19px;color:var(--leise);pointer-events:none}
+.zoomstand{position:absolute;border:1px solid var(--linie);background:var(--papier);border-radius:20px;height:40px;padding:0 15px;font-size:14.5px;font-variant-numeric:tabular-nums;box-shadow:var(--schatten)}
+.tipps{position:absolute;left:50%;top:calc(72px + env(safe-area-inset-top));transform:translateX(-50%);width:min(430px,calc(100% - 32px));background:var(--papier);border:1px solid var(--linie);border-radius:18px;box-shadow:var(--schatten);padding:18px 20px;z-index:2}
+.tipps h2{font-size:20px}.tipps .knopf{width:100%}
+.tipps dl{display:grid;grid-template-columns:auto 1fr;gap:7px 16px;margin:12px 0 16px;font-size:15px}.tipps dt{font-weight:600}.tipps dd{margin:0;color:var(--leise)}
+.klappe{position:absolute;z-index:3;width:276px;max-height:calc(100% - 16px);overflow:auto;background:var(--papier);border:1px solid var(--linie);border-radius:18px;box-shadow:var(--schatten);padding:14px;display:grid;gap:12px}
+.sv{position:relative;height:168px;border-radius:12px;background:linear-gradient(transparent,#000),linear-gradient(90deg,#fff,transparent),hsl(var(--t) 100% 50%);touch-action:none;cursor:crosshair}
+.ton{position:relative;height:28px;border-radius:14px;background:linear-gradient(90deg,#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00);touch-action:none;cursor:pointer}
+.sv i,.ton i{position:absolute;width:26px;height:26px;margin:-13px 0 0 -13px;border-radius:50%;border:3px solid #fff;box-shadow:0 0 0 1px rgb(33 29 25/.35),0 1px 4px rgb(33 29 25/.4);pointer-events:none}.ton i{top:14px}
+.klappe .farben{grid-template-columns:repeat(6,1fr);gap:0}
+.zeile{display:flex;gap:6px;align-items:center}.zeile .knopf{flex:1;font-size:15px;padding:0 10px}.klappe .zeile .ikon{width:44px;height:44px}
+label.zeile{justify-content:space-between;gap:12px;font-size:15px;min-height:44px}.zeile input{accent-color:var(--voll)}.zeile input[type=checkbox]{width:22px;height:22px}.zeile input[type=range]{width:120px;height:32px}
+.ebene{display:flex;flex:1;align-items:center;gap:10px;border-radius:12px;padding:5px;border:0;background:none;text-align:left}.ebene[aria-pressed=true]{background:var(--blase);font-weight:600}
+.ebene canvas{width:44px;height:44px;border-radius:8px;box-shadow:0 0 0 1px var(--linie)}
+/* Quer: Leisten an den Seiten, die Fläche bekommt die ganze Höhe */
+@media (orientation:landscape){
+  .mappe{left:calc(10px + env(safe-area-inset-left));top:calc(50% + 28px);transform:translateY(-50%);flex-direction:column;max-height:calc(100% - 76px);overflow-y:auto;scrollbar-width:none}
+  .regal{right:calc(10px + env(safe-area-inset-right));top:calc(50% + 28px);transform:translateY(-50%);flex-direction:column;height:min(470px,calc(100% - 76px))}
+  .regler{width:46px}.regler::before{width:6px;top:36px;bottom:15px}.regler b{right:54px}.regler svg{top:0}
+  .zoomstand{left:50%;transform:translateX(-50%);bottom:12px}
+}
+@media (orientation:landscape) and (min-width:640px){
+  .malt{max-width:1120px;min-height:0!important;display:grid;grid-template:auto auto auto 1fr/minmax(0,1fr) 288px;gap:0 28px}
+  .malt .brett{display:contents}
+  .malt .malplatz{grid-area:1/1/5/2;width:min(100%,max(230px,calc(var(--h,100dvh) - 104px)));margin:0 0 0 auto}
+  .malt>:not(.brett),.malt .malkasten{grid-column:2}
+  .malt .farben{grid-template-columns:repeat(6,1fr)}.malt .stifte{grid-template-columns:repeat(4,1fr)}
+  .malt .frage{font-size:23px}
+}
+@media (orientation:landscape) and (max-height:560px){.malt{grid-template-columns:minmax(0,1fr) 262px;gap:0 20px}.malt .frage{font-size:18px}.malt .uhr{margin:6px 0}.malt .malkasten{gap:4px}.malt .farbe{height:32px}.malt .farbe i{width:24px;height:24px}.malt .stifte .ikon{height:38px}.mappe .ikon,.regal .ikon{height:40px}.malt .knopf{min-height:40px}}
+/* Hochkant: Leisten unten, in Daumennähe */
+@media (orientation:portrait){
+  .mappe{left:8px;right:8px;bottom:calc(68px + env(safe-area-inset-bottom));justify-content:space-between;border-radius:18px 18px 0 0;border-bottom:0;box-shadow:none}
+  .regal{left:8px;right:8px;bottom:calc(8px + env(safe-area-inset-bottom));height:60px;border-radius:0 0 18px 18px;border-top:0;gap:10px}
+  .mappe .ikon{flex:1;max-width:72px}
+  .regler{height:48px}.regler::before{height:6px;left:38px;right:14px}.regler svg{left:2px}.regler b{bottom:54px}
+  .zoomstand{right:14px;top:calc(68px + env(safe-area-inset-top))}
+  .malt{max-width:820px}
+}
+@media (orientation:portrait) and (max-width:520px){.malkasten .farben{gap:0}.malkasten .farbe{height:38px}.malkasten .farbe i{width:24px;height:24px}}
+/* Wenig Höhe: Der Profi-Modus rückt als Symbol neben die Stifte, damit Senden ohne Scrollen sichtbar bleibt */
+@media (max-height:700px) and (max-width:520px),(max-height:560px){.malkasten{grid-template-columns:1fr auto}.malkasten .farben{grid-column:1/3}.zuprofi{min-height:44px;padding:0 11px}.zuprofi span,.malt .anweisung{display:none}}
+@media (orientation:portrait) and (max-width:520px){
+  .oben{padding-inline:4px;flex-wrap:wrap;height:calc(90px + env(safe-area-inset-top));align-content:flex-start;gap:0 4px}
+  .oben .flach{height:54px}.oben .flach span,.uhrknopf span{display:none}.uhrknopf{margin-right:auto}
+  .oben .wunsch{order:9;flex:0 0 100%;padding:0 12px;height:32px;font-size:15.5px;text-align:center}
+  .tipps,.zoomstand{top:calc(102px + env(safe-area-inset-top))}.tipps dl{grid-template-columns:1fr;gap:0}.tipps dd{margin-bottom:9px}
+}
+
 /* Stempelkarte */
 .dienstplan{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:34px;align-items:start}
 .karte{max-width:320px;width:100%}
@@ -379,7 +460,6 @@ dialog[open]{animation:auf .2s ease-out}
 .knopf:hover,#vorschlaege button:hover{background:var(--blase)}
 .knopf.voll:hover{background:color-mix(in srgb,var(--voll) 88%,var(--papier))}
 #credits:hover{background:var(--blase)}
-.stifte button:hover{background:var(--blase)}
 }
 .knopf:active,.wz:active,.ikon:active,#senden:active,.wahl button:active,.rund:active{transform:scale(.97)}
 @media (min-width:821px){#toasts{left:calc(50% + 134px)}}
@@ -429,11 +509,7 @@ dialog[open]{animation:auf .2s ease-out}
   .uhr{margin-top:18px}
   .auftrag .unten{position:sticky;bottom:0;background:var(--papier);padding:10px 0 calc(6px + env(safe-area-inset-bottom));margin-top:4px;z-index:2}
   .auftrag .knopf{min-height:46px}
-  .brett{gap:8px}
-  .brett canvas{max-width:max(310px,calc(var(--h,100dvh) - 425px));margin-inline:auto}
   .malt .unten{position:static}
-  .farben{flex-wrap:nowrap;gap:5px}.farben button{flex:1;width:auto;max-width:36px;aspect-ratio:1;height:auto}
-  .stifte{justify-content:space-between;flex-wrap:nowrap;gap:0}.stifte button{height:42px;min-width:34px}.stifte .trenn{margin:0 2px}
   .feld,.melden select,.melden textarea{font-size:16px}
   dialog{width:100%;max-width:none;margin:auto 0 0;border-radius:22px 22px 0 0;border-width:1px 0 0;padding-bottom:calc(20px + env(safe-area-inset-bottom))}
   dialog>form{max-height:calc(88dvh - 44px)}
@@ -445,6 +521,6 @@ dialog[open]{animation:auf .2s ease-out}
   .seitenkopf{padding-top:calc(14px + env(safe-area-inset-top))}
 }
 @media (max-width:480px){.wz[data-m] span{display:none}#fehlbar{font-size:12.5px;text-wrap:balance}}
-@media (max-width:374px){.wz{min-width:34px;padding:0 6px}#w-denk span{display:none}.stifte .trenn{display:none}.umschalter a{padding:0 9px;font-size:14px}#credits{padding:0 6px}.aktionen .ikon{width:32px}.sterne button{padding-inline:2px}}
+@media (max-width:374px){.wz{min-width:34px;padding:0 6px}#w-denk span{display:none}.umschalter a{padding:0 9px;font-size:14px}#credits{padding:0 6px}.aktionen .ikon{width:32px}.sterne button{padding-inline:2px}}
 @media (max-height:560px) and (max-width:820px){.zeichen{display:none}#gruss h1{font-size:23px}#mehr,#vorschlaege{display:none}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}

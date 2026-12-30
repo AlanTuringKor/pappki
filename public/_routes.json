@@ -1,5 +1,5 @@
 {
   "version": 1,
   "include": ["/*"],
-  "exclude": ["/fonts/*", "/icons/*", "/og.png", "/paket/*", "/app.css", "/app.js", "/dom.js", "/einstellungen.js", "/fragen.js", "/krise.js", "/malen.js", "/paket.js", "/speicher.js", "/teilbild.js", "/teilen.js", "/ton.js", "/ton-worklet.js", "/verwaltung.js"]
+  "exclude": ["/fonts/*", "/icons/*", "/og.png", "/paket/*", "/app.css", "/app.js", "/dom.js", "/einstellungen.js", "/fragen.js", "/krise.js", "/leinwand.js", "/malen.js", "/paket.js", "/speicher.js", "/teilbild.js", "/teilen.js", "/ton.js", "/ton-worklet.js", "/verwaltung.js"]
 }
