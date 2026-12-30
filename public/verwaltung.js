@@ -1,7 +1,7 @@
 import { h, wann } from "./dom.js";
 import { wav } from "./ton.js";
 const G = { beleidigung: "Beleidigung", hass: "Hass", sexuell: "Sexueller Inhalt", gewalt: "Gewalt oder Straftat", daten: "Persönliche Daten", echteki: "Echte KI kopiert", spam: "Spam", anderes: "Etwas anderes" };
-const z = (k) => (t) => t[k] || 0, mittel = (k) => (t) => (t.antworten ? Math.round((t[k] || 0) / t.antworten) + " s" : "–");
+const z = (k) => (t) => t[k] || 0, dauer = (s) => (s < 120 ? `${Math.round(s)} s` : s < 7200 ? `${Math.round(s / 60)} min` : `${Math.round(s / 3600)} h`), mittel = (k) => (t) => (t.antworten ? dauer((t[k] || 0) / t.antworten) : "–");
 const SP = [["Besuche", z("besuche")], ["Neue Nutzer", z("neue")], ["Wieder da", z("wiederkehrer")], ["Fragen", z("fragen")], ["Beantwortet", (t) => (t.fragen ? Math.round(((t.antworten || 0) / Math.max(1, t.fragen - (t.fragen_call || 0))) * 100) + " %" : "–")], ["Wartezeit", mittel("wartezeit")], ["Antwortzeit", mittel("antwortzeit")], ["Schichten", z("schichten")], ["Geteilt", z("geteilt")], ["Meldungen", z("meldungen")]];
 let k = sessionStorage.getItem("pk_admin") || "";
 const v = document.getElementById("v"), f = document.getElementById("an"), hol = (p, o = {}) => fetch(p, { ...o, headers: { Authorization: "Bearer " + k, "content-type": "application/json" } });

@@ -20,21 +20,25 @@ npm run dev      # http://localhost:8787
 
 **Ein Durable Object hält alles zusammen.** `src/index.js` verteilt die Aufrufe und prüft `ADMIN_KEY`. Alles mit Zustand geht an die eine `Lobby`-Instanz `lobby-1` (`src/lobby.js`): Vermittlung, Konten, Credits, Rangliste, Meldungen.
 
-- Offene Fragen (`this.fragen`) und reservierte Credits (`u.belegt`) liegen nur im Arbeitsspeicher und sind nach einem Neustart weg.
+- Offene Fragen stehen in `this.fragen` und in der Tabelle `frage`. Sie warten bis zu 24 Stunden (`WARTEN_MAX`), auch wenn der Fragende die Seite schließt, und überstehen einen Neustart (`ladeFragen()`). Reservierte Credits rechnet `belegt()` daraus aus. Übungsfragen gibt es nur im Arbeitsspeicher.
+- Eine fertige Antwort bleibt in `frage`, bis der Browser sie mit `erhalten` bestätigt, höchstens 7 Tage (`ABHOLEN_MAX`). Nicht auf offene WebSockets verlassen: Ein gesperrtes Handy wirkt noch verbunden.
 - Ist nichts los, schläft das Objekt ein, obwohl die WebSockets offen bleiben. Beim Aufwachen baut der Konstruktor `this.verb` aus den Attachments neu auf. Was eine Verbindung sich über den Schlaf hinweg merken soll, muss in `merke()` ins Attachment. Pings („ping“/„pong“) wecken das Objekt nicht.
-- In SQLite stehen Konten, Punkte, Nachfragen, Mitteilungen, Meldungen, geteilte Seiten und Tageszahlen.
-- `weiter()` startet den Sekundentakt `tick()` nur, wenn es etwas zu tun gibt, damit das Objekt schlafen kann. `alarm()` räumt täglich alte Daten auf. Die Fristen dort müssen zur Datenschutzerklärung in `src/seiten.js` passen.
+- In SQLite stehen Konten, offene Fragen, noch nicht abgeholte Antworten, Punkte, Nachfragen, Mitteilungen, Meldungen, geteilte Seiten und Tageszahlen.
+- `weiter()` startet den Sekundentakt `tick()` nur, wenn es etwas zu tun gibt, damit das Objekt schlafen kann. Wartende Fragen allein dürfen es nicht wach halten, sonst reicht der Gratis-Tarif nicht. `alarm()` lässt Fragen ablaufen und räumt mindestens täglich alte Daten auf. Die Fristen dort müssen zur Datenschutzerklärung in `src/seiten.js` passen.
 - `tabellen()` legt Tabellen nur mit `CREATE TABLE IF NOT EXISTS` an. Neue Spalten in bestehenden Tabellen brauchen ein eigenes `ALTER TABLE`.
 
-**Antworten werden nicht dauerhaft gespeichert.** Stattdessen bekommen beide Seiten einen verschlüsselten Beleg (`beleg()`, `oeffne()`) mit Prüfwert des Inhalts (`abdruck()`). Bewerten, Super-Like, Blockieren, Melden, Teilen und Löschen laufen über diesen Beleg. Wer Frage oder Antwort beim Client verändert, macht den Beleg für Melden und Teilen ungültig. Der Verlauf liegt nur im Browser (`public/speicher.js`, IndexedDB).
+**Antworten werden nicht dauerhaft gespeichert,** nur bis sie angekommen sind. Danach bekommen beide Seiten einen verschlüsselten Beleg (`beleg()`, `oeffne()`) mit Prüfwert des Inhalts (`abdruck()`). Bewerten, Super-Like, Blockieren, Melden, Teilen und Löschen laufen über diesen Beleg. Wer Frage oder Antwort beim Client verändert, macht den Beleg für Melden und Teilen ungültig. Der Verlauf liegt nur im Browser (`public/speicher.js`, IndexedDB).
 
 **WebSocket-Protokoll (`/ws`).** Nachrichten sind JSON mit dem Typ in `t`.
 
 - Server: `eingang()` ruft für angemeldete Nutzer `this["m_" + t]` auf. Jede Methode mit `m_` ist damit von außen aufrufbar und muss ihre Eingaben selbst prüfen.
+- Nach jedem Verbinden schickt der Server zuletzt `offen` mit den offenen Fragen. Erst dann setzt der Client `bereit` und schickt, was sich in `wartend` angesammelt hat, auch den Dienst. `cid` findet Fragen wieder, deren Bestätigung verloren ging.
 - Client: Das Objekt `EMPFANG` in `public/app.js` hat je Nachrichtentyp eine Funktion.
 - Dateien: Byte `1`, dann die Kopflänge als uint32, der JSON-Kopf und die Daten (`sendeDatei()` und `empfangDatei()`). Ton ist µ-law mit 16 kHz.
 
 **Oberfläche.** `public/app.js` baut die Ansichten mit `h()` aus `dom.js`. `zeige()` zeichnet die aktuelle Ansicht komplett neu, die Navigation läuft über den Hash.
+
+**Teilen.** `public/teilbild.js` zeichnet Frage und Antwort im Browser auf ein Bild. Eine öffentliche Seite (`/s/…`) entsteht nur, wenn jemand ausdrücklich den Link wählt.
 
 **Gemeinsame Dateien.** `einstellungen.js`, `fragen.js` und `krise.js` in `public/` nutzen Server und Browser. Sie dürfen weder DOM noch Worker-APIs verwenden und sind öffentlich abrufbar.
 

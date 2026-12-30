@@ -5,6 +5,7 @@ import { h, ikon, zeichen, geladen, frage, toast, wann } from "./dom.js";
 import { alle, lege, nimm, leere, merk, weiss } from "./speicher.js";
 import { wav, audio, Mikro, klingel } from "./ton.js";
 import { brett } from "./malen.js";
+import { teilbild } from "./teilbild.js";
 
 const $ = (s) => document.querySelector(s), N = SEITE.name;
 const MODI = { text: ["Text", "text"], image: ["Bild", "bild"], draw: ["Zeichnung", "stift"], voice: ["Stimme", "welle"] };
@@ -24,7 +25,8 @@ document.querySelectorAll("[data-m]").forEach((b) => { if (!AN[b.dataset.m]) b.h
 
 // ---------- Zustand ----------
 
-let ich = null, konto = weiss("konto", null), ws = null, bereit = false, versuch = 0, wartend = [], ersterGruss = true;
+let ich = null, konto = weiss("konto", null), ws = null, versuch = 0, wartend = [], ersterGruss = true;
+let bereit = false; // erst wahr, wenn der Server nach dem Verbinden seinen Stand geschickt hat ("offen")
 let chats = [], chat = null, arbeit = [], ansicht = "chat";
 let modus = "text", denk = 1, nachfrage = null;
 let dienst = false, modi = weiss("modi", ["text"]).filter((m) => AN[m]), job = null, jobUhr = null, regelnOk = weiss("regeln", false);
@@ -38,7 +40,7 @@ function verbinde() {
   if (ws && ws.readyState < 2) return;
   ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`); ws.binaryType = "arraybuffer";
   const w = ws;
-  w.onopen = () => { bereit = true; roh({ t: "hallo", ...(konto || {}), neu: ersterGruss }); ersterGruss = false; $("#funk").hidden = true; };
+  w.onopen = () => { roh({ t: "hallo", ...(konto || {}), neu: ersterGruss }); ersterGruss = false; $("#funk").hidden = true; };
   w.onmessage = (e) => { if (e.data === "pong") return; typeof e.data === "string" ? empfang(JSON.parse(e.data)) : empfangDatei(new Uint8Array(e.data)); };
   w.onclose = () => {
     if (ws !== w) return;
@@ -51,7 +53,7 @@ setInterval(() => { if (ws?.readyState === 1) ws.send("ping"); }, 40000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden && (!ws || ws.readyState > 1)) verbinde(); });
 const roh = (o) => { if (ws?.readyState === 1) ws.send(JSON.stringify(o)); };
 function sende(o, datei) {
-  if (!ich || ws?.readyState !== 1) { wartend.push([o, datei]); return; }
+  if (!ich || !bereit || ws?.readyState !== 1) { wartend.push([o, datei]); return; }
   if (!datei) return roh(o);
   const k = new TextEncoder().encode(JSON.stringify(o)), b = new Uint8Array(5 + k.length + datei.length);
   b[0] = 1; new DataView(b.buffer).setUint32(1, k.length); b.set(k, 5); b.set(datei, 5 + k.length); ws.send(b);
@@ -62,20 +64,23 @@ function empfangDatei(b) {
 }
 
 const EMPFANG = {
-  gast(m) { versuch = 0; if (m.falsch) { konto = null; merk("konto"); } if (ich) { ich = null; kopf(); zeige(); } },
+  gast(m) { versuch = 0; if (m.falsch) { konto = null; merk("konto"); offene().forEach(({ c, e }) => ueber(c, e, "weg")); } if (ich) { ich = null; kopf(); zeige(); } },
   konto(m) { konto = { uid: m.uid, key: m.key }; merk("konto", konto); navigator.storage?.persist?.().catch(() => {}); },
   ich(m) {
-    versuch = 0; const erst = !ich; ich = m; kopf();
-    if (erst) {
-      const w = wartend; wartend = []; w.forEach(([o, d]) => sende(o, d));
-      if (dienst) sende({ t: "dienst", an: true, modi });
-      const nf = offene().filter(({ e }) => e.qid?.[0] === "n").map(({ e }) => e.qid.slice(1)); if (nf.length) sende({ t: "nf_hole", ids: nf });
-    }
+    versuch = 0; ich = m; kopf();
     if (ansicht === "einstellungen" || ansicht === "arbeit") if (!job && !document.activeElement?.matches?.(".feld")) zeige();
   },
   offen(m) {
-    const da = new Map(m.q);
-    for (const { c, e } of offene()) if (e.qid && e.qid[0] !== "n") { da.has(e.qid) ? (e.s = da.get(e.qid)) : ueber(c, e, "weg"); }
+    // Kommt nach jedem Verbinden. cid findet Fragen wieder, deren Bestätigung unterwegs verloren ging.
+    for (const { c, e } of offene()) {
+      if (e.qid?.[0] === "n") continue;
+      const q = m.q.find(([id, , cid]) => (e.qid ? id === e.qid : e.cid && cid === e.cid));
+      if (q) { if (!e.qid) { e.qid = q[0]; vorher(c, e).text = q[4]; } e.s = q[1]; e.dienst = q[3]; if (e.s === "denkt") e.seit ??= Date.now(); sichere(c); }
+      else if (e.qid || !wartend.some(([o]) => o.cid === e.cid)) ueber(c, e, e.qid && Date.now() - e.ab > 23 * 36e5 ? "keiner" : "weg");
+    }
+    bereit = true; const w = wartend; wartend = []; w.forEach(([o, d]) => sende(o, d));
+    if (dienst) sende({ t: "dienst", an: true, modi });
+    const nf = offene().filter(({ e }) => e.qid?.[0] === "n").map(({ e }) => e.qid.slice(1)); if (nf.length) sende({ t: "nf_hole", ids: nf });
     verlauf();
   },
   frage_ok(m) {
@@ -94,12 +99,15 @@ const EMPFANG = {
     verlauf();
   },
   antwort(m) {
-    const f = finde(m.qid); if (!f || f.e.s === "fertig") return;
-    Object.assign(f.e, { s: "fertig", text: m.text, sek: m.sek, tok: m.tok, name: m.name, mime: m.mime, modus: m.modus, ts: Date.now() });
+    const f = finde(m.qid) || (m.cid && findeCid(m.cid)); if (!f) return;
+    const da = () => m.qid[0] !== "n" && sende({ t: "erhalten", qid: m.qid }); // Erst dann löscht der Server seine Kopie
+    if (f.e.s === "fertig") return da();
+    f.e.qid = m.qid; Object.assign(f.e, { s: "fertig", text: m.text, sek: m.sek, tok: m.tok, name: m.name, mime: m.mime, modus: m.modus, ts: Date.now() });
     if (m.datei) f.e.datei = m.datei;
-    f.c.ts = Date.now(); sichere(f.c); seite();
-    if (chat === f.c && ansicht === "chat") { if (!m.datei) f.e.tippt = true; verlauf(true); }
-    else toast(`${N} hat geantwortet.`, "Ansehen", () => oeffne(f.c));
+    const offen = chat === f.c && ansicht === "chat";
+    f.c.ts = Date.now(); if (!offen) f.c.neu = true; sichere(f.c).then(da); seite();
+    if (offen) { if (!m.datei) f.e.tippt = true; verlauf(true); }
+    else if (ansicht !== "chat" || chat) toast(`${N} hat geantwortet.`, "Ansehen", () => oeffne(f.c));
     if (document.hidden && ton) klingel("gut");
   },
   zurueck(m) { const s = new Set(m.q); for (const a of arbeit) if (s.has(a.id)) nimm("arbeit", a.id); arbeit = arbeit.filter((a) => !s.has(a.id)); if (ansicht === "arbeit" && !job) zeige(); },
@@ -220,10 +228,29 @@ async function melden(ziel) {
   if (sp.checked && !ziel.tok && !ziel.nf) sende({ t: "sperre", qid: ziel.qid });
   return true;
 }
+// Das Bild entsteht hier im Browser. Eine öffentliche Seite gibt es nur, wenn jemand ausdrücklich den Link will.
+async function teilen(e, knopf) {
+  const f = vorher(chat, e), hat = (o) => { try { return !!navigator.canShare?.(o); } catch { return false; } };
+  knopf.disabled = true; let bild = null;
+  try { bild = await teilbild({ frage: f.text, antwort: e.text || "", datei: e.datei, mime: e.mime, name: N, adresse: location.host }); } catch (x) { console.error("teilbild", x); }
+  knopf.disabled = false;
+  const link = () => sende({ t: "teile", tok: e.tok, frage: f.text, antwort: e.text }, e.datei);
+  if (!bild) return toast("Das Bild ließ sich nicht erstellen.", "Link teilen", link, 8000);
+  const datei = new File([bild], `${N.toLowerCase()}-antwort.png`, { type: "image/png" }), u = URL.createObjectURL(bild), kann = hat({ files: [datei] });
+  const sichern = () => { h("a", { href: u, download: datei.name }).click(); };
+  const schicken = () => { navigator.share({ files: [datei] }).catch((x) => { if (x.name !== "AbortError") toast("Das hat nicht geklappt. Speichere das Bild und schick es selbst."); }); };
+  const w = await frage({
+    titel: "Als Bild teilen", inhalt: [
+      h("img", { class: "teilbild", src: u, alt: `Bild mit deiner Frage und der Antwort von ${N}` }),
+      h("div", { class: "reihe" }, kann && h("button", { type: "button", class: "knopf", onclick: sichern }, "Bild speichern"), h("button", { type: "button", class: "knopf", onclick: (ev) => { ev.currentTarget.closest("dialog").dispatchEvent(new Event("cancel")); link(); } }, "Lieber einen Link")),
+    ], knoepfe: [{ t: "Schließen", w: 0 }, { t: kann ? "Teilen" : "Bild speichern", w: 1, voll: true, pruefe: () => { kann ? schicken() : sichern(); return false; } }],
+  });
+  setTimeout(() => URL.revokeObjectURL(u), 60000); return w;
+}
 function teilDialog(url, qid) {
   const f = finde(qid) || findeAlt(qid), text = f ? vorher(f.c, f.e)?.text || "" : "", t = `„${text.slice(0, 120)}“ – ${N} hat geantwortet:`;
   frage({
-    titel: "Austausch teilen", inhalt: [h("p", {}, "Jeder mit diesem Link sieht die Frage und die Antwort. Löschst du den Chat, verschwindet auch die Seite."), h("p", { class: "code" }, url),
+    titel: "Link teilen", inhalt: [h("p", {}, "Jeder mit diesem Link sieht die Frage und die Antwort. Löschst du den Chat, verschwindet auch die Seite."), h("p", { class: "code" }, url),
       h("div", { class: "reihe" }, h("a", { class: "knopf", target: "_blank", rel: "noopener", href: `https://wa.me/?text=${encodeURIComponent(t + " " + url)}` }, "WhatsApp"), h("a", { class: "knopf", target: "_blank", rel: "noopener", href: `https://x.com/intent/post?text=${encodeURIComponent(t)}&url=${encodeURIComponent(url)}` }, "X"),
         h("button", { type: "button", class: "knopf", onclick: (e) => kopiere(url, e.currentTarget) }, ikon("kopie"), "Link kopieren"))],
     knoepfe: [{ t: "Schließen", w: 1, voll: true }],
@@ -235,18 +262,28 @@ async function kopiere(t, k) { try { await navigator.clipboard.writeText(t); toa
 
 const sichere = (c) => { const k = { ...c, n: c.n.map(({ tippt, dienst, ...e }) => e) }; return lege("chats", k); };
 const finde = (qid) => { for (const c of chats) for (const e of c.n) if (e.r === "k" && e.qid === qid) return { c, e }; return null; };
+const findeCid = (cid) => { for (const c of chats) for (const e of c.n) if (e.r === "k" && e.cid === cid) return { c, e }; return null; };
 const findeAlt = (qid) => finde(qid) || finde("n" + qid);
 const offene = () => chats.flatMap((c) => c.n.filter((e) => e.r === "k" && ["neu", "wartet", "denkt", "nachfrage"].includes(e.s)).map((e) => ({ c, e })));
 const vorher = (c, e) => c.n[c.n.indexOf(e) - 1];
 function ueber(c, e, s) { e.s = s; sichere(c); }
 
+// Auf der Startseite: neue Antworten und Fragen, die noch warten. Am Handy ist die Leiste mit den Chats ja zu.
+function eingang() {
+  const box = $("#eingang"), neu = chats.filter((c) => c.neu), warten = offene().filter(({ e }) => e.s !== "neu");
+  const zeile = (c, kl, ...x) => h("a", { class: kl, href: "#/chat/" + c.id }, ...x);
+  box.replaceChildren(...neu.slice(0, 3).map((c) => zeile(c, "neu", h("img", { src: "/icons/klein.svg", alt: "", width: 34, height: 34 }), h("span", {}, h("strong", {}, "Neue Antwort"), h("span", {}, c.titel)), h("span", { class: "knopf voll" }, "Ansehen"))),
+    ...(warten.length ? [zeile(warten.at(-1).c, "wartet", warten.length === 1 ? "Eine Frage wartet noch auf eine Antwort" : `${warten.length} Fragen warten noch auf eine Antwort`)] : []));
+  box.hidden = !box.childNodes.length;
+}
 function seite() {
+  eingang();
   const box = $("#chats"); box.replaceChildren();
   if (!chats.length) return;
   chats.sort((a, b) => b.ts - a.ts);
   box.append(h("h2", {}, "Chats"));
   for (const c of chats.slice(0, 200)) box.append(h("div", { class: "chat" + (c === chat && ansicht === "chat" ? " an" : "") },
-    h("a", { href: "#/chat/" + c.id }, c.titel), h("button", { "aria-label": `Chat „${c.titel}“ löschen`, title: "Löschen", onclick: () => loescheChat(c) }, ikon("muell"))));
+    h("a", { href: "#/chat/" + c.id }, c.titel), c.neu && h("span", { class: "punkt", role: "img", "aria-label": "Neue Antwort" }), h("button", { "aria-label": `Chat „${c.titel}“ löschen`, title: "Löschen", onclick: () => loescheChat(c) }, ikon("muell"))));
 }
 function oeffne(c) { location.hash = "#/chat/" + c.id; if (ansicht === "chat" && chat === c) verlauf(true); }
 async function loescheChat(c) {
@@ -279,7 +316,14 @@ document.querySelectorAll("[data-m]").forEach((b) => b.addEventListener("click",
 ein.addEventListener("input", hoehe);
 ein.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && matchMedia("(pointer:fine)").matches) { e.preventDefault(); $("#eingabe-form").requestSubmit(); } });
 $("#eingabe-form").addEventListener("submit", (e) => { e.preventDefault(); stelle(ein.value); });
-$("#w-zufall").addEventListener("click", () => { const l = FRAGEN[modus]; stelle(l[Math.floor(Math.random() * l.length)]); });
+// Der Würfel füllt nur das Feld. Abschicken entscheidet man selbst, sonst wäre die Gratisfrage aus Versehen weg.
+let wurf = "";
+$("#w-zufall").addEventListener("click", () => {
+  const vorhin = ein.value, eigen = vorhin.trim() && vorhin !== wurf, l = FRAGEN[modus].filter((t) => t !== vorhin);
+  ein.value = wurf = l[Math.floor(Math.random() * l.length)]; ein.dispatchEvent(new Event("input"));
+  if (matchMedia("(pointer:fine)").matches) ein.focus();
+  if (eigen) toast("Dein Text wurde ersetzt.", "Rückgängig", () => { ein.value = vorhin; ein.dispatchEvent(new Event("input")); }, 8000);
+});
 $("#w-denk").addEventListener("click", (e) => {
   const b = e.currentTarget; if (document.querySelector(".menue")) return;
   const zu = (ev) => { if (ev?.type === "keydown" && ev.key !== "Escape") return; if (ev?.type === "pointerdown" && m.contains(ev.target)) return; m.remove(); b.setAttribute("aria-expanded", "false"); removeEventListener("pointerdown", zu, true); removeEventListener("keydown", zu); };
@@ -301,8 +345,8 @@ async function stelle(text) {
   if (!chat) { chat = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), titel: text.slice(0, 60), ts: Date.now(), n: [] }; chats.push(chat); history.replaceState(null, "", "#/chat/" + chat.id); }
   const letzte = [...chat.n].reverse().find((e) => e.r === "k" && e.s === "fertig" && MODI[e.modus]), lf = letzte && vorher(chat, letzte);
   const vor = nachfrage ? { f: nachfrage.f, a: nachfrage.a } : letzte ? { f: lf?.text || "", a: letzte.modus === "text" ? letzte.text : `(${MODI[letzte.modus][0]})` } : null;
-  const f = { r: "u", text, modus, nf: !!nachfrage }, e = { r: "k", modus, s: "neu", ab: Date.now() }, cid = Math.random().toString(36).slice(2);
-  chat.n.push(f, e); chat.ts = Date.now(); unterwegs.set(cid, { c: chat, f, e });
+  const cid = Math.random().toString(36).slice(2), f = { r: "u", text, modus, nf: !!nachfrage }, e = { r: "k", modus, s: "neu", ab: Date.now(), cid };
+  chat.n.push(f, e); chat.ts = Date.now(); sichere(chat); unterwegs.set(cid, { c: chat, f, e });
   sende(nachfrage ? { t: "nachfrage", cid, tok: nachfrage.tok, modus, text, vor } : { t: "frage", cid, modus, denk, text, vor });
   if (ein.value.trim() === text || nachfrage) ein.value = "";
   nachfrage = null; if (modus !== "text") modus = "text"; werkzeuge(); zeige(); verlauf(true);
@@ -313,7 +357,7 @@ async function stelle(text) {
 
 const urls = new WeakMap();
 const url = (e) => { if (!urls.has(e)) urls.set(e, URL.createObjectURL(e.modus === "voice" ? wav(e.datei) : new Blob([e.datei], { type: e.mime || "image/png" }))); return urls.get(e); };
-const VORBEI = { keiner: "Zehn Minuten lang hatte niemand Zeit. Es hat dich nichts gekostet.", abgebrochen: "Abgebrochen. Es hat dich nichts gekostet.", weg: "Die Verbindung war zu lange weg. Es hat dich nichts gekostet.", abgelehnt: "Die Nachfrage wurde nicht beantwortet. Du hast deine Credits zurück." };
+const VORBEI = { keiner: "Leider hatte niemand Zeit. Es hat dich nichts gekostet.", abgebrochen: "Abgebrochen. Es hat dich nichts gekostet.", weg: "Die Verbindung war weg, und die Frage ging dabei verloren. Es hat dich nichts gekostet.", abgelehnt: "Die Nachfrage wurde nicht beantwortet. Du hast deine Credits zurück." };
 
 function medium(e) {
   if (e.modus === "image" && !e.offen) return h("div", { class: "verdeckt" }, h("span", {}, "Eine fremde Person hat dir ein Bild geschickt."), h("button", { class: "knopf", onclick: () => { e.offen = true; chat ? verlauf() : 0; if (ansicht !== "chat") zeige(); } }, "Bild anzeigen"));
@@ -325,14 +369,15 @@ function blase(f) {
   return h("div", { class: "blase" }, w && h("div", { class: "wunsch" }, f.nf ? ikon("wieder") : MODI[f.modus] && ikon(MODI[f.modus][1]), w), f.text || "Einfach so");
 }
 function aktionen(e) {
+  const teilbar = ["text", "draw"].includes(e.modus), letzte = chat.n.findLast((x) => x.s === "fertig") === e; // Der große Knopf steht nur unter der neuesten Antwort
   const f = vorher(chat, e), st = h("div", { class: "sterne", role: "group", "aria-label": "Bewerten" }, [1, 2, 3, 4, 5].map((n) => h("button", { class: e.sterne >= n ? "voll" : "", disabled: !!e.sterne, "aria-label": `${n} ${n === 1 ? "Stern" : "Sterne"}`, title: e.sterne ? "" : `${n} von 5`, onclick: () => { e.sterne = n; sende({ t: "sterne", tok: e.tok, n }); sichere(chat); verlauf(); } }, ikon("stern"))));
   const k = (i, t, on, c = "") => h("button", { class: "ikon " + c, title: t, "aria-label": t, onclick: on }, ikon(i));
-  return h("div", { class: "aktionen" }, st,
+  return [teilbar && letzte && h("button", { class: "knopf voll teilen", onclick: (ev) => teilen(e, ev.currentTarget) }, ikon("teilen"), "Als Bild teilen"), h("div", { class: "aktionen" }, st,
     k("herz", "Super-Like", () => superLike(e), e.super ? "hat" : ""),
     e.modus !== "call" && k("wieder", `Dieselbe ${N} noch mal fragen`, async () => { if (!(await ab18())) return; nachfrage = { tok: e.tok, f: f.text, a: e.modus === "text" ? e.text : `(${MODI[e.modus][0]})` }; modus = e.modus; werkzeuge(); ein.focus(); }),
-    ["text", "draw"].includes(e.modus) && k("teilen", "Teilen", () => sende({ t: "teile", tok: e.tok, frage: f.text, antwort: e.text }, e.datei)),
+    teilbar && !letzte && k("teilen", "Als Bild teilen", (ev) => teilen(e, ev.currentTarget)),
     k("flagge", "Melden", () => melden({ tok: e.tok, seite: "antwort", frage: f.text, antwort: e.text || "", datei: e.datei })),
-    k("sperre", "Blockieren", async () => { if (await frage({ titel: "Diese Person blockieren?", inhalt: [h("p", {}, "Ihr bekommt dann keine Fragen und Antworten mehr voneinander. In den Einstellungen kannst du das zurücknehmen.")], knoepfe: [{ t: "Abbrechen", w: false }, { t: "Blockieren", w: true, voll: true }] })) sende({ t: "sperre", tok: e.tok }); }));
+    k("sperre", "Blockieren", async () => { if (await frage({ titel: "Diese Person blockieren?", inhalt: [h("p", {}, "Ihr bekommt dann keine Fragen und Antworten mehr voneinander. In den Einstellungen kannst du das zurücknehmen.")], knoepfe: [{ t: "Abbrechen", w: false }, { t: "Blockieren", w: true, voll: true }] })) sende({ t: "sperre", tok: e.tok }); }))].filter(Boolean);
 }
 async function superLike(e) {
   if (ich.credits < 1) return keinGeld();
@@ -342,7 +387,8 @@ function karte(e) {
   const arbeitet = ["neu", "wartet", "denkt"].includes(e.s), k = h("div");
   if (arbeitet) {
     k.append(h("p", { class: "denkt" }, h("i", { class: "gruebel" }), h("span", { "data-lauf": e.qid || "" }, laufText(e))));
-    if (e.s !== "denkt" && e.dienst === 0) k.append(h("p", { class: "klein", style: "margin:0 0 4px" }, "Gerade ist niemand im Dienst. Deine Frage bleibt zehn Minuten offen."), h("button", { class: "leicht", onclick: () => (location.hash = "#/arbeit") }, "Solange selbst die KI sein"));
+    if (e.s === "wartet" && e.dienst !== undefined) k.append(h("p", { class: "klein", style: "margin:0 0 4px" }, (e.dienst ? "" : "Gerade ist niemand im Dienst. ") + "Deine Frage bleibt 24 Stunden offen. Du kannst die Seite schließen, die Antwort findest du später hier."));
+    if (e.s === "wartet" && e.dienst === 0) k.append(h("button", { class: "leicht", onclick: () => (location.hash = "#/arbeit") }, "Solange selbst die KI sein"));
     if (e.qid) k.append(h("button", { class: "leicht", onclick: () => sende({ t: "abbruch", qid: e.qid }) }, "Abbrechen"));
   } else if (e.s === "nachfrage") k.append(h("p", { class: "denkt" }, "Die Nachfrage liegt bereit. Die Antwort erscheint hier, sobald die Person Zeit hat."));
   else if (e.s === "fertig") {
@@ -352,7 +398,7 @@ function karte(e) {
       if (e.datei) k.append(medium(e));
       if (e.text) { const p = h("p", { class: "ki" }); k.append(p); e.tippt ? tippe(p, e) : (p.textContent = e.text); }
     }
-    if (e.tok && !e.tippt) k.append(aktionen(e));
+    if (e.tok && !e.tippt) k.append(...aktionen(e));
   } else k.append(h("p", { class: "denkt" }, e.grund || VORBEI[e.s] || "Keine Antwort."));
   return h("div", { class: "antwort" }, zeichen(38, arbeitet), k);
 }
@@ -369,6 +415,7 @@ function tippe(p, e) {
 const rolle = $("#rolle"), untenDran = () => rolle.scrollHeight - rolle.scrollTop - rolle.clientHeight < 140, runter = () => (rolle.scrollTop = rolle.scrollHeight);
 function verlauf(ganz) {
   if (ansicht !== "chat") return;
+  if (!chat) eingang();
   if (!ganz && chat?.n.some((e) => e.tippt) && document.querySelector(".ki")) return;
   const dran = ganz || untenDran();
   $("#verlauf").replaceChildren(...(chat ? chat.n.map((e) => (e.r === "u" ? blase(e) : karte(e))) : []));
@@ -569,7 +616,7 @@ function weg() {
   const [, a, id] = (location.hash || "#/").split("/"), alt = ansicht + (chat?.id || "");
   document.body.classList.remove("offen"); $("#menue").setAttribute("aria-expanded", "false");
   if (["arbeit", "rangliste", "mitteilungen", "einstellungen"].includes(a)) ansicht = a;
-  else { ansicht = "chat"; chat = a === "chat" ? chats.find((x) => x.id === id) || null : null; if (alt !== "chat" + (chat?.id || "")) nachfrage = null; }
+  else { ansicht = "chat"; chat = a === "chat" ? chats.find((x) => x.id === id) || null : null; if (alt !== "chat" + (chat?.id || "")) nachfrage = null; if (chat?.neu) { delete chat.neu; sichere(chat); } }
   if (a === "rangliste") hole(); if (ich && a === "mitteilungen") { briefe = null; sende({ t: "post" }); } if (ich && a === "einstellungen") sende({ t: "sperren" });
   if (a === "arbeit") { document.title = TITEL; job?.toast?.remove(); }
   zeige(); if (alt !== ansicht + (chat?.id || "")) { $("#v-seite").scrollTop = 0; ansicht === "chat" && chat ? runter() : (rolle.scrollTop = 0); if (ansicht === "chat" && matchMedia("(pointer:fine)").matches) ein.focus({ preventScroll: true }); }
@@ -595,7 +642,7 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) docu
 
 (async () => {
   [chats, arbeit] = await Promise.all([alle("chats"), alle("arbeit")]); arbeit.sort((a, b) => b.ts - a.ts);
-  for (const c of chats) for (const e of c.n) if (e.r === "k" && e.modus === "call" && !["fertig", "abgebrochen"].includes(e.s)) e.s = "abgebrochen"; else if (e.s === "neu") e.s = "weg";
+  for (const c of chats) for (const e of c.n) if (e.r === "k" && e.modus === "call" && !["fertig", "abgebrochen"].includes(e.s)) e.s = "abgebrochen"; else if (e.s === "neu" && !e.cid) e.s = "weg";
   if (weiss("gewechselt")) { merk("gewechselt"); toast("Angemeldet. Deine Credits und Punkte sind da."); }
   weg(); verbinde();
 })();

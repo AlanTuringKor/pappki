@@ -129,6 +129,17 @@ audio{width:min(100%,400px);height:44px;display:block;margin:2px 0 10px}
 .sterne button:first-child{padding-left:8px}
 .sterne .voll svg{fill:var(--karton);stroke:var(--karton)}
 .sterne button svg{width:19px;height:19px}
+.teilen{margin:4px 0 8px;min-height:48px;padding:0 22px;border-radius:12px;font-size:16.5px}
+.teilen:disabled{opacity:.6}
+.teilbild{display:block;max-width:100%;max-height:clamp(120px,88dvh - 340px,460px);margin:4px auto 16px;border-radius:10px;border:1px solid var(--linie)}
+#eingang{max-width:720px;margin:0 auto 16px;display:grid;gap:8px}
+#eingang[hidden]{display:none}
+#eingang .neu{display:flex;align-items:center;gap:12px;padding:12px 14px;border:1px solid var(--karton);border-radius:14px;background:var(--feld);color:var(--tinte);text-decoration:none}
+#eingang .neu>span:not(.knopf){flex:1;min-width:0;display:grid}
+#eingang .neu strong{font-weight:600}
+#eingang .neu span span{color:var(--leise);font-size:14.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#eingang .wartet{justify-self:center;font-size:14.5px;color:var(--braun);padding:6px;text-underline-offset:3px}
+.chat .punkt{margin:0 4px;flex:none}
 .ikon.hat{color:var(--alarm)!important}
 .ikon.hat svg{fill:currentColor}
 .auge,.fuehler{transform-box:fill-box;transform-origin:center}

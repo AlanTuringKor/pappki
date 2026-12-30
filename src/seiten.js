@@ -28,7 +28,7 @@ export const datenschutz = () => rahmen(`Datenschutz – ${N}`, `<h1>Datenschutz
 <h2>Welche Daten wir verarbeiten</h2>
 <ul>
 <li><strong>Konto:</strong> eine zufällige Kennung, ein Prüfwert deines Übertragungscodes, dein freiwilliger Name, die Angabe „mindestens 18“, Credits, Punkte in der Rangliste, dein letzter Besuchstag und Einstellungen. Konten, die ein Jahr lang nicht genutzt werden, löschen wir.</li>
-<li><strong>Fragen und Antworten:</strong> Wir leiten sie weiter und speichern sie nicht dauerhaft. Bist du kurz nicht verbunden, halten wir eine Antwort bis zu zehn Minuten im Arbeitsspeicher bereit.</li>
+<li><strong>Fragen und Antworten:</strong> Wir speichern deine Frage, bis jemand sie beantwortet, höchstens 24 Stunden. In einem laufenden Chat gehören die letzte Frage und Antwort davor dazu, damit die nächste Person den Zusammenhang kennt. Die Antwort speichern wir, bis sie in deinem Browser angekommen ist, höchstens 7 Tage. Danach löschen wir beides. Bilder zum Teilen entstehen nur auf deinem Gerät.</li>
 <li><strong>Nachfragen an dieselbe PappKI:</strong> Damit sie auch ankommen, wenn jemand gerade nicht da ist, speichern wir sie. Unbeantwortete löschen wir nach 7 Tagen, beantwortete nach 30 Tagen.</li>
 <li><strong>Geteilte Seiten:</strong> Teilst du einen Austausch, speichern wir ihn. Jeder mit dem Link kann ihn sehen, bis du den Chat oder alle deine Daten löschst.</li>
 <li><strong>Meldungen:</strong> Meldest du etwas, speichern wir den gemeldeten Inhalt, den Grund und die Kennungen der Beteiligten. Nach der Entscheidung löschen wir Bilder und Ton sofort, den Rest nach 180 Tagen.</li>

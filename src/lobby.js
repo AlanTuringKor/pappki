@@ -10,7 +10,8 @@ const AN = {
 };
 const GRUENDE = ["beleidigung", "hass", "sexuell", "gewalt", "daten", "echteki", "spam", "anderes"];
 const MIN = 60e3, STD = 60 * MIN, TAG = 24 * STD;
-const WARTEN_MAX = 10 * MIN;       // so lange wartet eine Frage auf eine freie PappKI
+const WARTEN_MAX = TAG;            // so lange wartet eine Frage auf eine freie PappKI
+const ABHOLEN_MAX = 7 * TAG;       // so lange liegt eine fertige Antwort bereit, bis sie im Browser angekommen ist
 const BLOB_MAX = 1_000_000;        // größte Bild- oder Tondatei in Bytes
 const LEBT = 2 * MIN;              // ohne Lebenszeichen seit dieser Zeit zählt eine Verbindung nicht mehr als online
 const GESPERRTE_NAMEN = /hitler|nazi|himmler|goebbels|göbbels|heil|admin|operator|betreiber|pappki|fakeki|support|nigg|neger|kanak|fotz|hure|fick|\b88\b|1488/i;
@@ -36,14 +37,13 @@ export class Lobby extends DurableObject {
     super(ctx, env);
     this.sql = ctx.storage.sql;
     this.verb = new Map();      // WebSocket -> Zustand
-    this.fragen = new Map();    // offene Fragen, nur im Arbeitsspeicher
+    this.fragen = new Map();    // offene Fragen, dazu in der Tabelle "frage". Übungsfragen stehen nur hier.
     this.nutzer = new Map();    // Zwischenspeicher der Konten
-    this.post = new Map();      // fertige Antworten für kurz getrennte Fragende
     this.ips = new Map();
     this.zaehler = new Map();
     this.rangCache = new Map();
     ctx.blockConcurrencyWhile(async () => {
-      this.tabellen();
+      this.tabellen(); this.ladeFragen();
       let k = await ctx.storage.get("siegel");
       if (!k) { k = crypto.getRandomValues(new Uint8Array(32)); await ctx.storage.put("siegel", k); }
       this.salz = hex(k);
@@ -73,8 +73,20 @@ export class Lobby extends DurableObject {
         frage TEXT, antwort TEXT, mime TEXT, datei BLOB, status TEXT DEFAULT 'offen', einspruch TEXT DEFAULT '');
       CREATE TABLE IF NOT EXISTS geteilt(id TEXT PRIMARY KEY, ts INT, uid TEXT, modus TEXT, frage TEXT, antwort TEXT, mime TEXT, datei BLOB) WITHOUT ROWID;
       CREATE TABLE IF NOT EXISTS zurueck(uid TEXT, qid TEXT, ts INT, PRIMARY KEY(uid,qid)) WITHOUT ROWID;
+      CREATE TABLE IF NOT EXISTS frage(id TEXT PRIMARY KEY, cid TEXT, ts INT, von TEXT, modus TEXT, text TEXT, vorfrage TEXT, vorantwort TEXT, sek INT, preis INT, gratis INT,
+        status TEXT DEFAULT 'offen', antwort TEXT, mime TEXT, datei BLOB, ats INT, dauer INT, tok TEXT, name TEXT) WITHOUT ROWID;
+      CREATE INDEX IF NOT EXISTS frage_von ON frage(von);
       CREATE TABLE IF NOT EXISTS zahl(tag TEXT, k TEXT, n INT, PRIMARY KEY(tag,k)) WITHOUT ROWID;
     `);
+  }
+
+  // Offene Fragen überstehen einen Neustart. Wer gerade daran saß, ist danach nicht mehr bekannt, deshalb warten sie wieder.
+  ladeFragen() {
+    for (const r of this.sql.exec("SELECT id,cid,ts,von,modus,text,vorfrage,vorantwort,sek,preis,gratis FROM frage WHERE status='offen' ORDER BY ts").toArray())
+      this.fragen.set(r.id, {
+        id: r.id, cid: r.cid, von: r.von, modus: r.modus, text: r.text, vor: r.vorfrage || r.vorantwort ? { f: r.vorfrage, a: r.vorantwort } : null,
+        sek: r.sek, preis: r.preis, gratis: !!r.gratis, neu: r.ts, status: "wartet", nicht: new Map(),
+      });
   }
 
   // ---------- Verbindungen ----------
@@ -153,9 +165,6 @@ export class Lobby extends DurableObject {
     if (!v) return;
     this.verb.delete(ws);
     if (v.job) this.jobZurueck(v.job, v.uid, false);
-    if (v.uid && ![...this.sockets(v.uid)].length) {
-      for (const q of this.fragen.values()) if (q.von === v.uid) q.getrennt = Date.now();
-    }
     this.weiter();
   }
 
@@ -166,15 +175,17 @@ export class Lobby extends DurableObject {
     if (!u) {
       const r = this.sql.exec("SELECT * FROM nutzer WHERE id=?", uid).toArray()[0];
       if (!r) return null;
-      u = { ...r, belegt: 0, sperren: new Set(this.sql.exec("SELECT anderer FROM sperre WHERE uid=?", uid).toArray().map((x) => x.anderer)) };
+      u = { ...r, sperren: new Set(this.sql.exec("SELECT anderer FROM sperre WHERE uid=?", uid).toArray().map((x) => x.anderer)) };
       if (this.nutzer.size > 5000) for (const k of this.nutzer.keys()) {
         if (this.nutzer.size <= 4000) break;
-        if (!this.nutzer.get(k).belegt) this.nutzer.delete(k);
+        this.nutzer.delete(k);
       }
       this.nutzer.set(uid, u);
     }
     return u;
   }
+  // Credits, die für offene Fragen reserviert sind. Abgebucht wird erst, wenn die Antwort da ist.
+  belegt(uid) { let n = 0; for (const q of this.fragen.values()) if (q.von === uid) n += q.preis; return n; }
   setze(u, felder) {
     Object.assign(u, felder);
     const k = Object.keys(felder);
@@ -185,7 +196,7 @@ export class Lobby extends DurableObject {
     let m = null;
     if (p) m = this.sql.exec("SELECT id, grund, einspruch FROM meldung WHERE gegen=? AND status!='unbegruendet' ORDER BY id DESC LIMIT 1", u.id).toArray()[0] || null;
     return {
-      t: "ich", nick: u.nick, adult: !!u.adult, rr: !!u.rr, credits: u.credits - u.belegt, gratis: !!u.gratis, pause: p, sperrgrund: m,
+      t: "ich", nick: u.nick, adult: !!u.adult, rr: !!u.rr, credits: u.credits - this.belegt(u.id), gratis: !!u.gratis, pause: p, sperrgrund: m,
       neu: this.sql.exec("SELECT COUNT(*) n FROM post WHERE uid=? AND neu=1", u.id).one().n,
     };
   }
@@ -199,11 +210,10 @@ export class Lobby extends DurableObject {
     if (berlinTag(u.da) !== berlinTag()) { this.setze(u, { da: Date.now() }); this.zaehl("wiederkehrer"); }
     if (m.neu) this.zaehl("besuche");
     this.sende(ws, this.ich(u));
+    for (const r of this.sql.exec("SELECT * FROM frage WHERE von=? AND status='fertig' ORDER BY ats", u.id).toArray()) this.liefere(ws, this.antwortVon(r));
     const offen = [];
-    for (const q of this.fragen.values()) if (q.von === u.id) { q.getrennt = 0; offen.push([q.id, q.status]); }
-    this.sende(ws, { t: "offen", q: offen });
-    for (const p of this.post.get(u.id) || []) this.liefere(ws, p);
-    this.post.delete(u.id);
+    for (const q of this.fragen.values()) if (q.von === u.id) offen.push([q.id, q.status === "wartet" ? "wartet" : "denkt", q.cid, this.imDienst(q), q.text]);
+    this.sende(ws, { t: "offen", q: offen }); // zuletzt: Danach schickt der Browser, was sich ohne Verbindung angesammelt hat
     const z = this.sql.exec("SELECT qid FROM zurueck WHERE uid=?", u.id).toArray().map((x) => x.qid);
     if (z.length) { this.sende(ws, { t: "zurueck", q: z }); this.sql.exec("DELETE FROM zurueck WHERE uid=?", u.id); }
   }
@@ -221,6 +231,7 @@ export class Lobby extends DurableObject {
     this.zaehl("neue");
     this.sende(ws, { t: "konto", uid, key });
     this.sende(ws, this.ich(this.konto(uid)));
+    this.sende(ws, { t: "offen", q: [] });
   }
 
   m_setze(ws, v, u, m) {
@@ -242,12 +253,13 @@ export class Lobby extends DurableObject {
     for (const q of [...this.fragen.values()]) if (q.von === u.id) this.frageEnde(q, "weg");
     for (const t of ["rang", "sperre", "post", "geteilt", "zurueck"]) this.sql.exec(`DELETE FROM ${t} WHERE uid=?`, u.id);
     this.sql.exec("DELETE FROM sperre WHERE anderer=?", u.id);
+    this.sql.exec("DELETE FROM frage WHERE von=?", u.id);
     for (const r of this.sql.exec("SELECT * FROM nachfrage WHERE von=? OR an=?", u.id, u.id).toArray()) {
       if (r.an === u.id && r.status === "offen") this.nachfrageZurueck(r, "abgelehnt");
       this.sql.exec("DELETE FROM nachfrage WHERE id=?", r.id);
     }
     this.sql.exec("DELETE FROM nutzer WHERE id=?", u.id);
-    this.nutzer.delete(u.id); this.post.delete(u.id); this.rangCache.clear();
+    this.nutzer.delete(u.id); this.rangCache.clear();
     for (const s of [...this.sockets(u.id)]) {
       const x = this.verb.get(s);
       if (x.job) this.jobZurueck(x.job, x.uid, false);
@@ -299,13 +311,14 @@ export class Lobby extends DurableObject {
     if (offen.length >= 3) return nein("offen");
     let preis = PREISE[modus] + stufe.plus, gratis = false;
     if (modus === "text" && u.gratis && !stufe.plus && !offen.some((q) => q.gratis)) { gratis = true; preis = 0; }
-    if (u.credits - u.belegt < preis) return nein("credits");
-    u.belegt += preis;
+    if (u.credits - this.belegt(u.id) < preis) return nein("credits");
     const q = {
-      id: zufall(8), von: u.id, modus, text, vor: m.vor && typeof m.vor === "object" ? { f: sauber(m.vor.f, 1000), a: sauber(m.vor.a, 1500) } : null,
-      sek: modus === "draw" ? stufe.zeichnen : stufe.sek, preis, gratis, neu: Date.now(), status: "wartet", nicht: new Set(), getrennt: 0,
+      id: zufall(8), cid: sauber(m.cid, 20), von: u.id, modus, text, vor: m.vor && typeof m.vor === "object" ? { f: sauber(m.vor.f, 1000), a: sauber(m.vor.a, 1500) } : null,
+      sek: modus === "draw" ? stufe.zeichnen : stufe.sek, preis, gratis, neu: Date.now(), status: "wartet", nicht: new Map(),
     };
     this.fragen.set(q.id, q);
+    this.sql.exec("INSERT INTO frage(id,cid,ts,von,modus,text,vorfrage,vorantwort,sek,preis,gratis) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+      q.id, q.cid, q.neu, q.von, q.modus, q.text, q.vor?.f || "", q.vor?.a || "", q.sek, q.preis, q.gratis ? 1 : 0);
     this.zaehl("fragen"); this.zaehl("fragen_" + modus);
     this.sende(ws, { t: "frage_ok", cid: m.cid, qid: q.id, text });
     this.meld(u);
@@ -316,7 +329,10 @@ export class Lobby extends DurableObject {
   m_abbruch(ws, v, u, m) {
     const q = this.fragen.get(m.qid);
     if (q && q.von === u.id) this.frageEnde(q, "abgebrochen");
+    else if (!q) this.m_erhalten(ws, v, u, m); // schon beantwortet, aber nicht mehr gewollt
   }
+  // Der Browser hat die Antwort gespeichert, also braucht der Server sie nicht mehr.
+  m_erhalten(ws, v, u, m) { this.sql.exec("DELETE FROM frage WHERE id=? AND von=? AND status='fertig'", String(m.qid), u.id); }
 
   imDienst(q) {
     let n = 0;
@@ -324,7 +340,7 @@ export class Lobby extends DurableObject {
     return n;
   }
   passt(q, v) {
-    if (!v.dienst || !v.uid || v.uid === q.von || !v.dienst.includes(q.modus) || q.nicht.has(v.uid)) return false;
+    if (!v.dienst || !v.uid || v.uid === q.von || !v.dienst.includes(q.modus) || (q.nicht.get(v.uid) || 0) > Date.now()) return false;
     const k = this.konto(v.uid), f = this.konto(q.von);
     if (!k || !f || k.pause > Date.now()) return false;
     if (AB18.has(q.modus) && !k.adult) return false;
@@ -332,7 +348,9 @@ export class Lobby extends DurableObject {
   }
 
   verteile() {
-    const wartend = [...this.fragen.values()].filter((q) => q.status === "wartet" && !q.uebung && !q.getrennt);
+    // Wer gerade vor dem Bildschirm wartet, kommt vor denen dran, die später wiederkommen. Sonst gilt die Reihenfolge.
+    const da = new Set([...this.verb.values()].map((v) => v.uid));
+    const wartend = [...this.fragen.values()].filter((q) => q.status === "wartet" && !q.uebung).sort((a, b) => da.has(b.von) - da.has(a.von));
     if (!wartend.length) return;
     const frei = [...this.verb].filter(([, v]) => v.dienst && (!v.job || this.fragen.get(v.job)?.uebung))
       .sort((a, b) => (a[1].job ? 1 : 0) - (b[1].job ? 1 : 0) || a[1].frei - b[1].frei);
@@ -350,21 +368,23 @@ export class Lobby extends DurableObject {
     if (!q.uebung) this.anAlle(q.von, { t: "stand", qid: q.id, s: "denkt" });
   }
 
-  jobZurueck(qid, uid, verpasst) {
+  // Mit "nie" bekommt diese Person die Frage nicht noch einmal, sonst erst nach zehn Minuten wieder.
+  jobZurueck(qid, uid, verpasst, nie) {
     const q = this.fragen.get(qid);
     if (!q) return;
     const v = this.verb.get(q.kiWs);
     if (v) { v.job = null; v.frei = Date.now(); if (verpasst) v.fehl++; }
     if (q.uebung) { this.fragen.delete(qid); return; }
-    q.nicht.add(uid); q.status = "wartet"; q.ki = null; q.kiWs = null; q.frist = 0;
+    q.nicht.set(uid, nie ? Infinity : Date.now() + 10 * MIN); q.status = "wartet"; q.ki = null; q.kiWs = null; q.frist = 0;
     this.anAlle(q.von, { t: "stand", qid, s: "wartet", dienst: this.imDienst(q) });
     this.verteile();
   }
 
   frageEnde(q, s) {
     if (!this.fragen.delete(q.id)) return;
-    const u = this.nutzer.get(q.von);
-    if (u) { u.belegt = Math.max(0, u.belegt - q.preis); this.meld(u); }
+    this.sql.exec("DELETE FROM frage WHERE id=?", q.id);
+    const u = this.konto(q.von);
+    if (u) this.meld(u);
     this.anAlle(q.von, { t: "stand", qid: q.id, s });
     const v = q.kiWs && this.verb.get(q.kiWs);
     if (v && v.job === q.id) { v.job = null; v.frei = Date.now(); this.sende(q.kiWs, { t: "job_ende", qid: q.id, g: s }); }
@@ -386,7 +406,7 @@ export class Lobby extends DurableObject {
     this.sende(ws, { t: "dienst", an: true, modi });
     this.verteile();
   }
-  m_skip(ws, v, u, m) { if (v.job && v.job === m.qid) { v.fehl = 0; this.jobZurueck(v.job, v.uid, false); } }
+  m_skip(ws, v, u, m) { if (v.job && v.job === m.qid) { v.fehl = 0; this.jobZurueck(v.job, v.uid, false, true); } }
 
   async m_antwort(ws, v, u, m) {
     const q = this.fragen.get(m.qid);
@@ -402,30 +422,31 @@ export class Lobby extends DurableObject {
       text = sauber(m.text, 300);
     }
     v.job = null; v.frei = Date.now(); v.fehl = 0;
-    this.fragen.delete(q.id);
     if (q.uebung) {
+      this.fragen.delete(q.id);
       if (u.credits < 3) this.setze(u, { credits: u.credits + 1 });
       this.meld(u);
       return this.sende(ws, { t: "bezahlt", qid: q.id, uebung: true });
     }
+    q.status = "fertig"; q.frist = 0; // Ab hier bekommt sie niemand anderes mehr.
+    const jetzt = Date.now(), sek = Math.max(1, Math.round((jetzt - q.seit) / 1000));
+    const tok = await this.beleg({ q: q.id, f: q.von, k: u.id, m: q.modus, t: jetzt, h: await this.abdruck(q.text, text, datei) });
     const f = this.konto(q.von);
-    if (!f) return;
-    f.belegt = Math.max(0, f.belegt - q.preis);
+    if (!this.fragen.delete(q.id) || !f) return this.sende(ws, { t: "job_ende", qid: q.id, g: "abgebrochen" }); // in genau diesem Moment zurückgezogen
     if (q.gratis) this.setze(f, { gratis: 0 }); else this.setze(f, { credits: Math.max(0, f.credits - q.preis) });
     this.lohn(u, q.modus, 1);
-    const sek = Math.max(1, Math.round((Date.now() - q.seit) / 1000));
-    const h = await this.abdruck(q.text, text, datei);
-    const tok = await this.beleg({ q: q.id, f: q.von, k: u.id, m: q.modus, t: Date.now(), h });
-    const a = { kopf: { t: "antwort", qid: q.id, modus: q.modus, text, mime, sek, tok, name: u.nick }, datei };
-    let da = 0;
-    for (const s of this.sockets(q.von)) { this.liefere(s, a); da++; }
-    if (!da) { a.bis = Date.now() + 10 * MIN; this.post.set(q.von, [...(this.post.get(q.von) || []), a]); }
+    // Immer erst ablegen: Ein gesperrtes Handy wirkt noch verbunden, bekommt aber nichts mehr. Gelöscht wird, wenn der Browser den Empfang meldet.
+    this.sql.exec("UPDATE frage SET status='fertig', text='', vorfrage='', vorantwort='', antwort=?, mime=?, datei=?, ats=?, dauer=?, tok=?, name=? WHERE id=?",
+      text, mime, datei, jetzt, sek, tok, u.nick, q.id);
+    const a = this.antwortVon({ id: q.id, cid: q.cid, modus: q.modus, antwort: text, mime, dauer: sek, tok, name: u.nick, datei });
+    for (const s of this.sockets(q.von)) this.liefere(s, a);
     this.zaehl("antworten"); this.zaehl("antwortzeit", sek); this.zaehl("wartezeit", Math.round((q.seit - q.neu) / 1000));
     const los = !u.gratis && Math.random() < 0.08;
     if (los) this.setze(u, { gratis: 1 });
     this.sende(ws, { t: "bezahlt", qid: q.id, tok, text, gratis: los });
     this.meld(f); this.meld(u);
   }
+  antwortVon(r) { return { kopf: { t: "antwort", qid: r.id, cid: r.cid, modus: r.modus, text: r.antwort, mime: r.mime, sek: r.dauer, tok: r.tok, name: r.name }, datei: r.datei }; }
   liefere(ws, a) { a.datei ? this.sendeDatei(ws, a.kopf, a.datei) : this.sende(ws, a.kopf); }
   echt(d, mime) {
     if (mime === "image/png") return d[0] === 0x89 && d[1] === 0x50 && d[2] === 0x4e && d[3] === 0x47;
@@ -459,7 +480,7 @@ export class Lobby extends DurableObject {
   async m_super(ws, v, u, m) {
     const b = await this.oeffne(m.tok, u.id);
     if (!b || b.seite !== "frage") return;
-    if (u.credits - u.belegt < 1) return this.sende(ws, { t: "fehler", c: "credits" });
+    if (u.credits - this.belegt(u.id) < 1) return this.sende(ws, { t: "fehler", c: "credits" });
     const k = this.konto(b.k);
     if (!k) return this.sende(ws, { t: "fehler", c: "fort" });
     this.setze(u, { credits: u.credits - 1 });
@@ -475,7 +496,7 @@ export class Lobby extends DurableObject {
     u.sperren.add(wen);
     this.sql.exec("INSERT OR IGNORE INTO sperre(uid,anderer,ts) VALUES(?,?,?)", u.id, wen, Date.now());
     this.sende(ws, { t: "gesperrt" });
-    if (q && v.job === q.id) { this.sende(ws, { t: "job_ende", qid: q.id, g: "gesperrt" }); this.jobZurueck(q.id, u.id, false); }
+    if (q && v.job === q.id) { this.sende(ws, { t: "job_ende", qid: q.id, g: "gesperrt" }); this.jobZurueck(q.id, u.id, false, true); }
     this.m_sperren(ws, v, u);
   }
   async m_sperren(ws, v, u) {
@@ -519,7 +540,7 @@ export class Lobby extends DurableObject {
     const n = this.sql.exec("SELECT COUNT(DISTINCT von) n FROM meldung WHERE gegen=? AND status='offen' AND ts>?", gegen, Date.now() - TAG).one().n;
     const g = this.konto(gegen);
     if (g && n >= 3 && g.pause < Date.now()) this.pausiere(g, TAG, m.grund, true);
-    if (q && v.job === q.id) { this.sende(ws, { t: "job_ende", qid: q.id, g: "gemeldet" }); this.jobZurueck(q.id, u.id, false); }
+    if (q && v.job === q.id) { this.sende(ws, { t: "job_ende", qid: q.id, g: "gemeldet" }); this.jobZurueck(q.id, u.id, false, true); }
   }
   pausiere(u, dauer, grund, vorlaeufig) {
     const bis = Date.now() + dauer;
@@ -597,7 +618,7 @@ export class Lobby extends DurableObject {
     const text = sauber(m.text, 1000), preis = PREISE[modus];
     if (!text) return nein("leer");
     if (klingtNachKrise(text)) return nein("krise");
-    if (u.credits - u.belegt < preis) return nein("credits");
+    if (u.credits - this.belegt(u.id) < preis) return nein("credits");
     if (this.sql.exec("SELECT COUNT(*) n FROM nachfrage WHERE von=? AND status='offen'", u.id).one().n >= 5) return nein("offen");
     const id = zufall(8);
     this.setze(u, { credits: u.credits - preis });
@@ -650,7 +671,7 @@ export class Lobby extends DurableObject {
 
   weiter() {
     if (this.takt) return;
-    let noetig = this.fragen.size > 0 || this.post.size > 0 || this.zaehler.size > 0;
+    let noetig = this.zaehler.size > 0; // Wartende Fragen zählen nicht, sonst wäre das Objekt bis zu 24 Stunden wach
     if (!noetig) for (const [, v] of this.verb) if (v.dienst) { noetig = true; break; }
     if (noetig) this.takt = setTimeout(() => { this.takt = null; this.tick(); this.weiter(); }, 1000);
   }
@@ -664,9 +685,7 @@ export class Lobby extends DurableObject {
         if (v && v.fehl >= 2) { v.dienst = null; v.job = null; this.merke(ws); this.sende(ws, { t: "dienst", an: false, g: "schlaf" }); }
       }
       if (q.status === "wartet" && t - q.neu > WARTEN_MAX) this.frageEnde(q, "keiner");
-      else if (q.getrennt && t - q.getrennt > 3 * MIN) this.frageEnde(q, "weg");
     }
-    for (const [uid, l] of this.post) { const r = l.filter((a) => a.bis > t); r.length ? this.post.set(uid, r) : this.post.delete(uid); }
     this.verteile();
     if (FUNKTIONEN.uebungsfragen) for (const [ws, v] of this.verb) {
       if (!v.dienst || v.job || t - v.frei < 9000) continue;
@@ -675,7 +694,7 @@ export class Lobby extends DurableObject {
       const modus = m[Math.floor(Math.random() * m.length)], l = FRAGEN[modus];
       let text; do text = l[Math.floor(Math.random() * l.length)]; while (text === v.letzte && l.length > 1);
       v.letzte = text;
-      const q = { id: zufall(8), uebung: true, modus, text, sek: modus === "draw" ? DENKZEIT[1].zeichnen : 60, neu: t, nicht: new Set() };
+      const q = { id: zufall(8), uebung: true, modus, text, sek: modus === "draw" ? DENKZEIT[1].zeichnen : 60, neu: t, nicht: new Map() };
       this.fragen.set(q.id, q); this.gib(q, ws, v);
     }
     if (this.zaehler.size && t - (this.gezaehlt || 0) > 15e3) this.zaehlSichern();
@@ -689,6 +708,8 @@ export class Lobby extends DurableObject {
 
   async alarm() {
     const t = Date.now();
+    for (const q of [...this.fragen.values()]) if (q.status === "wartet" && t - q.neu >= WARTEN_MAX) this.frageEnde(q, "keiner");
+    this.sql.exec("DELETE FROM frage WHERE status='fertig' AND ats<?", t - ABHOLEN_MAX);
     this.sql.exec("DELETE FROM marke WHERE ts<?", t - 8 * TAG);
     this.sql.exec("DELETE FROM zurueck WHERE ts<?", t - TAG);
     this.sql.exec("DELETE FROM post WHERE ts<?", t - 60 * TAG);
@@ -701,9 +722,13 @@ export class Lobby extends DurableObject {
     const alt = this.sql.exec("SELECT id FROM nutzer WHERE da<?", t - 365 * TAG).toArray();
     for (const { id } of alt) {
       for (const x of ["rang", "sperre", "post", "geteilt", "zurueck"]) this.sql.exec(`DELETE FROM ${x} WHERE uid=?`, id);
+      this.sql.exec("DELETE FROM frage WHERE von=?", id);
       this.sql.exec("DELETE FROM nutzer WHERE id=?", id); this.nutzer.delete(id);
     }
-    await this.ctx.storage.setAlarm(t + TAG);
+    // Nächster Wecker: in einem Tag oder wenn die älteste offene Frage abläuft. Neue Fragen laufen immer erst nach dem nächsten Wecker ab.
+    let n = t + TAG;
+    for (const q of this.fragen.values()) if (!q.uebung) n = Math.min(n, q.neu + WARTEN_MAX);
+    await this.ctx.storage.setAlarm(Math.max(n, t + 10 * MIN));
   }
 
   // ---------- Rangliste ----------
